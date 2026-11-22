@@ -704,3 +704,26 @@ BOOST_AUTO_TEST_CASE(contourer_can_be_reused_with_fewer_levels)
   BOOST_REQUIRE_EQUAL(result1.size(), 1U);
   BOOST_CHECK_CLOSE(total_area(result1[0]), 100.0, 1e-6);
 }
+
+BOOST_AUTO_TEST_CASE(subdivide_10_saddle_with_three_curves)
+{
+  BOOST_TEST_MESSAGE("+ [Trax::Contour maximum subdivision of a three level saddle]");
+
+  // A connected three level saddle has three curved edges: 7 + 3*9 = 34 vertices in a ring
+  Trax::TestGrid grid(2, 2, 0.0, 0.0, 10.0, 10.0);
+  grid.set(0, 0, 0);
+  grid.set(0, 1, 5);
+  grid.set(1, 1, 0);
+  grid.set(1, 0, 100);
+
+  Trax::IsobandLimits limits;
+  limits.add(4, 30);
+
+  Trax::Contour contourer;
+  contourer.interpolation(Trax::InterpolationType::Linear);
+  contourer.subdivide(10);
+  auto result = contourer.isobands(grid, limits);
+  BOOST_REQUIRE_EQUAL(result.size(), 1U);
+  BOOST_REQUIRE_EQUAL(result[0].polygons().size(), 1U);
+  BOOST_CHECK_EQUAL(result[0].polygons()[0].exterior().size(), 35U);
+}
