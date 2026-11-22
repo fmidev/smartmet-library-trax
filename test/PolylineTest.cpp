@@ -94,6 +94,13 @@ BOOST_AUTO_TEST_CASE(desliver_open)
   BOOST_CHECK(line2.desliver());
   BOOST_CHECK(line2.empty());
 
+  // After a spike at the start only one vertex remains: the next vertex has no two
+  // predecessors to form a sliver with and must simply be kept
+  Trax::Polyline line4{5, 5, 6, 5, 5 + 1e-8, 5, 1e-9, 1e-9, 3, 3};
+  BOOST_CHECK(!line4.desliver());
+  BOOST_REQUIRE_EQUAL(line4.size(), 3U);
+  BOOST_CHECK_EQUAL(line4.xend(), 3);
+
   // A line without slivers is unchanged
   Trax::Polyline line3{0, 0, 1, 0, 1, 1};
   BOOST_CHECK(!line3.desliver());

@@ -61,6 +61,14 @@ void remove_sliver(Points& points, bool& found_sliver, std::size_t pos, std::siz
   // We avoid using std::sqrt/std::hypot for speed. 1e-7 is approx float precision
   const auto squared_mindistance = 1e-6 * 1e-6;
 
+  // After a sliver at the start there may be only one vertex left, and then there is
+  // nothing to compare the new vertex with
+  if (out_pos < 2)
+  {
+    points[out_pos++] = points[pos];
+    return;
+  }
+
   const auto& a = points[out_pos - 2];
   const auto& b = points[out_pos - 1];
   const auto& c = points[pos];
