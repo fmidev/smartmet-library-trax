@@ -250,6 +250,10 @@ void Contour::set_worker_threads(std::size_t n)
 void Contour::Impl::init(const IsolineValues& values, std::size_t width, std::size_t height)
 {
   m_isoline_values = values;
+
+  // Start the level search from the beginning, the levels of a previous call do not apply
+  m_min_index = 0;
+  m_max_index = 0;
   m_isoband_limits = IsobandLimits();
   m_isoline_values.sort();
 
@@ -272,6 +276,10 @@ void Contour::Impl::init(const IsolineValues& values, std::size_t width, std::si
 void Contour::Impl::init(const IsobandLimits& limits, std::size_t width, std::size_t height)
 {
   m_isoband_limits = limits;
+
+  // Start the level search from the beginning, the levels of a previous call do not apply
+  m_min_index = 0;
+  m_max_index = 0;
   m_isoline_values = IsolineValues();
   m_isoband_limits.sort(m_closed_range);
 

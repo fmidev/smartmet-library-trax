@@ -651,3 +651,56 @@ BOOST_AUTO_TEST_CASE(infinite_values_are_missing)
       BOOST_CHECK(all_finite(line.ycoordinates()));
     }
 }
+
+namespace
+{
+double ring_area(const Trax::Polyline& ring)
+{
+  const auto x = ring.xcoordinates();
+  const auto y = ring.ycoordinates();
+  double sum = 0;
+  for (std::size_t i = 0; i + 1 < x.size(); i++)
+    sum += x[i] * y[i + 1] - x[i + 1] * y[i];
+  return std::abs(sum) / 2;
+}
+
+double total_area(const Trax::GeometryCollection& geom)
+{
+  double sum = 0;
+  for (const auto& polygon : geom.polygons())
+  {
+    sum += ring_area(polygon.exterior());
+    for (const auto& hole : polygon.holes())
+      sum -= ring_area(hole);
+  }
+  return sum;
+}
+}  // namespace
+
+BOOST_AUTO_TEST_CASE(contourer_can_be_reused_with_fewer_levels)
+{
+  BOOST_TEST_MESSAGE("+ [Trax::Contour reused with fewer levels]");
+
+  Trax::TestGrid grid(2, 2, 0.0, 0.0, 10.0, 10.0);
+  for (int j = 0; j < 2; ++j)
+    for (int i = 0; i < 2; ++i)
+      grid.set(i, j, 35.0F);
+
+  Trax::Contour contourer;
+
+  Trax::IsobandLimits limits4;
+  limits4.add(0, 10);
+  limits4.add(10, 20);
+  limits4.add(20, 30);
+  limits4.add(30, 40);
+  auto result4 = contourer.isobands(grid, limits4);
+  BOOST_REQUIRE_EQUAL(result4.size(), 4U);
+  BOOST_CHECK_CLOSE(total_area(result4[3]), 100.0, 1e-6);
+
+  // The level reached in the previous call must not be remembered
+  Trax::IsobandLimits limits1;
+  limits1.add(0, 100);
+  auto result1 = contourer.isobands(grid, limits1);
+  BOOST_REQUIRE_EQUAL(result1.size(), 1U);
+  BOOST_CHECK_CLOSE(total_area(result1[0]), 100.0, 1e-6);
+}
