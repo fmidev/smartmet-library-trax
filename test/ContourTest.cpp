@@ -859,3 +859,41 @@ BOOST_AUTO_TEST_CASE(closed_range_is_the_same_with_threads)
   BOOST_CHECK_EQUAL(single, "GEOMETRYCOLLECTION EMPTY");
   BOOST_CHECK_EQUAL(threaded, single);
 }
+
+BOOST_AUTO_TEST_CASE(saddle_with_three_levels_leaves_no_gap)
+{
+  BOOST_TEST_MESSAGE("+ [Trax::Contour three level saddles]");
+
+  // bottom left, top left, top right, bottom right
+  const float cells[2][4] = {{0, 5, 0, 100},      // saddle at the lower limit, center above the band
+                             {11, 5, 11, -100}};  // saddle at the upper limit, center below the band
+
+  // All four rotations of both cells
+  for (const auto& z : cells)
+    for (int rot = 0; rot < 4; rot++)
+  {
+    Trax::TestGrid grid(2, 2, 0.0, 0.0, 10.0, 10.0);
+    grid.set(0, 0, z[rot % 4]);
+    grid.set(0, 1, z[(rot + 1) % 4]);
+    grid.set(1, 1, z[(rot + 2) % 4]);
+    grid.set(1, 0, z[(rot + 3) % 4]);
+
+    Trax::IsobandLimits limits;
+    limits.add(-std::numeric_limits<float>::infinity(), 4);
+    limits.add(4, 10);
+    limits.add(10, std::numeric_limits<float>::infinity());
+
+    Trax::Contour contourer;
+    contourer.interpolation(Trax::InterpolationType::Linear);
+    auto result = contourer.isobands(grid, limits);
+    BOOST_REQUIRE_EQUAL(result.size(), 3U);
+
+    // The bands must cover the cell exactly once
+    const double area = total_area(result[0]) + total_area(result[1]) + total_area(result[2]);
+    BOOST_CHECK_MESSAGE(std::abs(area - 100) < 1e-6,
+                        "Rotation " << rot << ": bands cover area " << area << " of 100:\n"
+                                            << result[0].wkt() << "\n"
+                                            << result[1].wkt() << "\n"
+                                            << result[2].wkt());
+  }
+}

@@ -1940,6 +1940,12 @@ void JointBuilder<Logarithmic>::build_saddle_IBIB(const Cell& c)
   }
 }
 
+// Saddle point cases with three levels have only one ambiguous level: the lower limit when
+// two opposite corners are below the band, and the upper limit when two are above it. The
+// band is split only when the center is on the same side of that limit as the two corners.
+// A center beyond the other limit does not split the band, the neighbouring band resolves
+// the same level the same way.
+
 // Saddle point case Below Inside Below Above
 template <bool Logarithmic>
 void JointBuilder<Logarithmic>::build_saddle_BIBA(const Cell& c)
@@ -1954,7 +1960,7 @@ void JointBuilder<Logarithmic>::build_saddle_BIBA(const Cell& c)
   add(c.i, c.j, p1, m_range.lo());              // I----B    I----B
   add(c.i, c.j + 1, VertexType::Corner, c.p2);  // |***\|    |*/  |
   add(c.i, c.j + 1, p2, m_range.lo());          // |\*I*|    |/ X/|  X = A or B
-  if (cc != Place::Inside)                      // | \*/|    |  //|
+  if (cc == Place::Below)                      // | \*/|    |  //|
   {                                             // B----A    B----A
     densify(c, Edge::Top, Edge::Left, m_range.lo());
     close();
@@ -1968,7 +1974,7 @@ void JointBuilder<Logarithmic>::build_saddle_BIBA(const Cell& c)
   densify(c, Edge::Right, Edge::Bottom, m_range.hi());
   add(c.i, c.j, p5, m_range.hi());
   add(c.i, c.j, p6, m_range.lo());
-  if (cc != Place::Inside)
+  if (cc == Place::Below)
     densify(c, Edge::Bottom, Edge::Right, m_range.lo());
   else
     densify(c, Edge::Bottom, Edge::Left, m_range.lo());
@@ -1990,7 +1996,7 @@ void JointBuilder<Logarithmic>::build_saddle_AIAB(const Cell& c)
   add(c.i, c.j, p1, m_range.hi());              // I----A   I----A
   add(c.i, c.j + 1, VertexType::Corner, c.p2);  // |***\|   |*/  |
   add(c.i, c.j + 1, p2, m_range.hi());          // |**I*|   |/ X/| X = A or B
-  if (cc != Place::Inside && !melt)             // |\**/|   |  //|
+  if (cc == Place::Above && !melt)             // |\**/|   |  //|
   {                                             // A----B   A----B
     densify(c, Edge::Top, Edge::Left, m_range.hi());
     close();
@@ -2004,7 +2010,7 @@ void JointBuilder<Logarithmic>::build_saddle_AIAB(const Cell& c)
   densify(c, Edge::Right, Edge::Bottom, m_range.lo());
   add(c.i, c.j, p5, m_range.lo());
   add(c.i, c.j, p6, m_range.hi());
-  if (cc != Place::Inside && !melt)
+  if (cc == Place::Above && !melt)
     densify(c, Edge::Bottom, Edge::Right, m_range.hi());
   else
     densify(c, Edge::Bottom, Edge::Left, m_range.hi());
@@ -2027,7 +2033,7 @@ void JointBuilder<Logarithmic>::build_saddle_BABI(const Cell& c)
   densify(c, Edge::Left, Edge::Top, m_range.hi());
   add(c.i, c.j + 1, p3, m_range.hi());  // |**I*|    |/ X/| X = A or B
   add(c.i, c.j + 1, p4, m_range.lo());  // |\***|    |  /*|
-  if (cc != Place::Inside)              // B----I    B----I
+  if (cc == Place::Below)              // B----I    B----I
   {
     densify(c, Edge::Top, Edge::Left, m_range.lo());
     close();
@@ -2039,7 +2045,7 @@ void JointBuilder<Logarithmic>::build_saddle_BABI(const Cell& c)
   add(c.i + 1, c.j, p5, m_range.lo());
   add(c.i + 1, c.j, VertexType::Corner, c.p4);
   add(c.i, c.j, p6, m_range.lo());
-  if (cc != Place::Inside)
+  if (cc == Place::Below)
     densify(c, Edge::Bottom, Edge::Right, m_range.lo());
   else
     densify(c, Edge::Bottom, Edge::Left, m_range.lo());
@@ -2063,7 +2069,7 @@ void JointBuilder<Logarithmic>::build_saddle_ABAI(const Cell& c)
   densify(c, Edge::Left, Edge::Top, m_range.lo());
   add(c.i, c.j + 1, p3, m_range.lo());  // |**I*|    |/ X/| X = A or B
   add(c.i, c.j + 1, p4, m_range.hi());  // |\***|    |  /*|
-  if (cc != Place::Inside && !melt)     // A----I    A----I
+  if (cc == Place::Above && !melt)     // A----I    A----I
   {
     densify(c, Edge::Top, Edge::Left, m_range.hi());
     close();
@@ -2075,7 +2081,7 @@ void JointBuilder<Logarithmic>::build_saddle_ABAI(const Cell& c)
   add(c.i + 1, c.j, p5, m_range.hi());
   add(c.i + 1, c.j, VertexType::Corner, c.p4);
   add(c.i, c.j, p6, m_range.hi());
-  if (cc != Place::Inside && !melt)
+  if (cc == Place::Above && !melt)
     densify(c, Edge::Bottom, Edge::Right, m_range.hi());
   else
     densify(c, Edge::Bottom, Edge::Left, m_range.hi());
@@ -2093,7 +2099,7 @@ void JointBuilder<Logarithmic>::build_saddle_IBAB(const Cell& c)
   const auto p4 = intersect_right(c, VertexType::Vertical_hi);
   const auto p5 = intersect_right(c, VertexType::Vertical_lo);
   const auto p6 = intersect_bottom(c, VertexType::Horizontal_lo);
-  if (cc == Place::Inside)
+  if (cc != Place::Below)
   {
     add(c.i, c.j, VertexType::Corner, c.p1);  // B----A
     add(c.i, c.j, p1, m_range.lo());          // |/*\ |
@@ -2136,7 +2142,7 @@ void JointBuilder<Logarithmic>::build_saddle_IABA(const Cell& c)
   const auto p5 = intersect_right(c, VertexType::Vertical_hi);
   const auto p6 = intersect_bottom(c, VertexType::Horizontal_hi);
   const bool melt = (c.p2.z == m_range.hi() && c.p4.z == m_range.hi());
-  if (cc == Place::Inside || melt)
+  if (cc != Place::Above || melt)
   {
     add(c.i, c.j, VertexType::Corner, c.p1);  // A----B
     add(c.i, c.j, p1, m_range.hi());          // |/**\|
@@ -2178,7 +2184,7 @@ void JointBuilder<Logarithmic>::build_saddle_ABIB(const Cell& c)
   const auto p4 = intersect_right(c, VertexType::Vertical_lo);
   const auto p5 = intersect_bottom(c, VertexType::Horizontal_lo);
   const auto p6 = intersect_bottom(c, VertexType::Horizontal_hi);
-  if (cc == Place::Inside)
+  if (cc != Place::Below)
   {
     add(c.i, c.j, p1, m_range.hi());                  // B----I
     add(c.i, c.j, p2, m_range.lo());                  // |/***|
@@ -2221,7 +2227,7 @@ void JointBuilder<Logarithmic>::build_saddle_BAIA(const Cell& c)
   const auto p5 = intersect_bottom(c, VertexType::Horizontal_hi);
   const auto p6 = intersect_bottom(c, VertexType::Horizontal_lo);
   const bool melt = (c.p2.z == m_range.hi() && c.p4.z == m_range.hi());
-  if (cc == Place::Inside || melt)
+  if (cc != Place::Above || melt)
   {
     add(c.i, c.j, p1, m_range.lo());                  // A----I
     add(c.i, c.j, p2, m_range.hi());                  // |/***|
