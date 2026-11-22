@@ -918,3 +918,33 @@ BOOST_AUTO_TEST_CASE(missing_corner_and_corner_at_lower_limit)
   BOOST_REQUIRE_EQUAL(result.size(), 1U);
   BOOST_CHECK_EQUAL(result[0].wkt(), "POLYGON ((0 10,10 10,5 5,0 10))");
 }
+
+BOOST_AUTO_TEST_CASE(duplicate_levels_get_their_own_results)
+{
+  BOOST_TEST_MESSAGE("+ [Trax::Contour duplicate isovalues and limits]");
+
+  Trax::TestGrid grid(2, 2, 0.0, 0.0, 10.0, 10.0);
+  grid.set(0, 0, 0);
+  grid.set(0, 1, 0);
+  grid.set(1, 1, 20);
+  grid.set(1, 0, 20);
+
+  Trax::IsolineValues values;
+  values.add(10);
+  values.add(10);
+
+  Trax::Contour contourer;
+  contourer.interpolation(Trax::InterpolationType::Linear);
+  auto lines = contourer.isolines(grid, values);
+  BOOST_REQUIRE_EQUAL(lines.size(), 2U);
+  BOOST_CHECK(!lines[0].empty());
+  BOOST_CHECK_EQUAL(lines[0].wkt(), lines[1].wkt());
+
+  Trax::IsobandLimits limits;
+  limits.add(5, 15);
+  limits.add(5, 15);
+  auto bands = contourer.isobands(grid, limits);
+  BOOST_REQUIRE_EQUAL(bands.size(), 2U);
+  BOOST_CHECK(!bands[0].empty());
+  BOOST_CHECK_EQUAL(bands[0].wkt(), bands[1].wkt());
+}

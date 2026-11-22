@@ -43,13 +43,17 @@ void IsobandLimits::sort(bool closed_range)
   auto input_limits = m_limits;
   std::sort(m_limits.begin(), m_limits.end());
 
+  // Each input position is used only once so that duplicates get their own results
+  std::vector<bool> used(input_limits.size(), false);
+
   for (const auto& limits : m_limits)
   {
     bool ok = false;
     for (auto j = 0UL; j < input_limits.size() && !ok; j++)
     {
-      if (input_limits[j] == limits)
+      if (!used[j] && input_limits[j] == limits)
       {
+        used[j] = true;
         m_positions.push_back(j);
         ok = true;
       }

@@ -55,13 +55,17 @@ void IsolineValues::sort()
   auto input_values = m_values;
   std::sort(m_values.begin(), m_values.end(), isovalue_cmp);
 
+  // Each input position is used only once so that duplicates get their own results
+  std::vector<bool> used(input_values.size(), false);
+
   for (auto value : m_values)
   {
     bool ok = false;
     for (auto j = 0UL; j < input_values.size() && !ok; j++)
     {
-      if (same(input_values[j], value))
+      if (!used[j] && same(input_values[j], value))
       {
+        used[j] = true;
         m_positions.push_back(j);
         ok = true;
       }
