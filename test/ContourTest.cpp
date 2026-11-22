@@ -897,3 +897,24 @@ BOOST_AUTO_TEST_CASE(saddle_with_three_levels_leaves_no_gap)
                                             << result[2].wkt());
   }
 }
+
+BOOST_AUTO_TEST_CASE(missing_corner_and_corner_at_lower_limit)
+{
+  BOOST_TEST_MESSAGE("+ [Trax::Contour triangle with a corner at the lower limit]");
+
+  // top left 5, top right 3, bottom left missing, bottom right 1
+  Trax::TestGrid grid(2, 2, 0.0, 0.0, 10.0, 10.0);
+  grid.set(0, 1, 5);
+  grid.set(1, 1, 3);
+  grid.set(0, 0, std::numeric_limits<float>::quiet_NaN());
+  grid.set(1, 0, 1);
+
+  Trax::IsobandLimits limits;
+  limits.add(3, 10);
+
+  Trax::Contour contourer;
+  contourer.interpolation(Trax::InterpolationType::Linear);
+  auto result = contourer.isobands(grid, limits);
+  BOOST_REQUIRE_EQUAL(result.size(), 1U);
+  BOOST_CHECK_EQUAL(result[0].wkt(), "POLYGON ((0 10,10 10,5 5,0 10))");
+}

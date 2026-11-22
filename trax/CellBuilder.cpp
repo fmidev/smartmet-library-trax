@@ -2419,10 +2419,12 @@ void JointBuilder<Logarithmic>::build_edge(VertexType type,
     }
     case TRAX_EDGE_HASH(Place::Inside, Place::Below):
     {
+      // The corner is always part of the ring. If it is exactly at the lower limit the
+      // intersection is the corner itself and must not be added twice.
+      add(i1, j1, VertexType::Corner, g1);
       if (z1 != m_range.lo())
       {
         const auto p = intersect(g1, g2, di, dj, lo(type), m_range.lo());
-        add(i1, j1, VertexType::Corner, g1);
         add(std::min(i1, i2), std::min(j1, j2), p, m_range.lo());
       }
       break;
