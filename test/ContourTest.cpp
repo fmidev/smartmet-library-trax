@@ -11,6 +11,8 @@
 #include <fmt/format.h>
 #include <geos/geom/GeometryFactory.h>
 #include <geos/operation/valid/IsValidOp.h>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <exception>
@@ -21,6 +23,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 const bool WRITE_SCRIPT = false;
@@ -726,4 +729,91 @@ BOOST_AUTO_TEST_CASE(subdivide_10_saddle_with_three_curves)
   BOOST_REQUIRE_EQUAL(result.size(), 1U);
   BOOST_REQUIRE_EQUAL(result[0].polygons().size(), 1U);
   BOOST_CHECK_EQUAL(result[0].polygons()[0].exterior().size(), 35U);
+}
+
+namespace
+{
+// A grid whose values cannot be read by the calling thread. The other threads are slow, and
+// notice if the contouring call has already ended when they read the grid.
+class FailingGrid : public Trax::TestGrid
+{
+ public:
+  FailingGrid(long nx, long ny) : Trax::TestGrid(nx, ny, 0.0, 0.0, 10.0, 10.0) {}
+
+  float operator()(long i, long j) const override
+  {
+    using namespace std::chrono;
+
+    if (std::this_thread::get_id() == m_caller)
+    {
+      // Fail once another thread is known to be working (or after 5 seconds)
+      for (int n = 0; n < 5000 && m_started == 0; n++)
+        std::this_thread::sleep_for(milliseconds(1));
+      throw std::runtime_error("Grid value is not available");
+    }
+
+    if (!m_slept.exchange(true))
+    {
+      ++m_started;
+      std::this_thread::sleep_for(milliseconds(300));
+      ++m_finished;
+    }
+
+    if (m_returned)
+    {
+      m_late_access = true;
+      throw std::runtime_error("The contouring call has already ended");
+    }
+
+    return Trax::TestGrid::operator()(i, j);
+  }
+
+  const std::thread::id m_caller = std::this_thread::get_id();
+  mutable std::atomic<bool> m_slept{false};
+  mutable std::atomic<int> m_started{0};
+  mutable std::atomic<int> m_finished{0};
+  std::atomic<bool> m_returned{false};
+  mutable std::atomic<bool> m_late_access{false};
+};
+
+// Returns true if the grid was read after the contouring call had ended
+template <typename Contouring>
+bool grid_used_after_failure(FailingGrid& grid, const Contouring& contouring)
+{
+  Trax::Contour::set_worker_threads(2);
+  BOOST_CHECK_THROW(contouring(), std::exception);
+  grid.m_returned = true;
+
+  // Let a possibly still running thread finish before the grid is destroyed
+  for (int n = 0; n < 5000 && grid.m_finished < grid.m_started; n++)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  Trax::Contour::set_worker_threads(0);
+
+  BOOST_CHECK_EQUAL(grid.m_started.load(), 1);  // another thread did take part
+  return grid.m_late_access;
+}
+}  // namespace
+
+BOOST_AUTO_TEST_CASE(threads_are_finished_when_contouring_fails)
+{
+  BOOST_TEST_MESSAGE("+ [Trax::Contour a failure waits for the other threads]");
+
+  Trax::IsobandLimits limits;
+  limits.add(0, 10);
+
+  Trax::IsolineValues values;
+  values.add(5);
+
+  Trax::Contour contourer;
+  contourer.threads(2);
+
+  {
+    FailingGrid grid(3, 3);
+    BOOST_CHECK(!grid_used_after_failure(grid, [&]() { contourer.isobands(grid, limits); }));
+  }
+  {
+    FailingGrid grid(3, 3);
+    BOOST_CHECK(!grid_used_after_failure(grid, [&]() { contourer.isolines(grid, values); }));
+  }
 }
