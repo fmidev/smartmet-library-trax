@@ -817,3 +817,45 @@ BOOST_AUTO_TEST_CASE(threads_are_finished_when_contouring_fails)
     BOOST_CHECK(!grid_used_after_failure(grid, [&]() { contourer.isolines(grid, values); }));
   }
 }
+
+BOOST_AUTO_TEST_CASE(closed_range_is_the_same_with_threads)
+{
+  BOOST_TEST_MESSAGE("+ [Trax::Contour a closed range has the same upper limit with threads]");
+
+  // The grid value is the next float above the upper limit of the last isoband. A closed
+  // range includes the limit but nothing above it, hence the isoband is empty. The limit used
+  // to be raised twice when contouring with threads, which made the value belong to the isoband.
+  const float hi = 100;
+  const float value = std::nextafter(hi, 200.0F);
+
+  Trax::TestGrid grid(4, 4, 0.0, 0.0, 3.0, 3.0);
+  for (int j = 0; j < 4; j++)
+    for (int i = 0; i < 4; i++)
+      grid.set(i, j, value);
+
+  Trax::IsobandLimits limits;
+  limits.add(90, hi);
+
+  std::string single;
+  std::string threaded;
+  {
+    Trax::Contour contourer;
+    contourer.closed_range(true);
+    auto result = contourer.isobands(grid, limits);
+    BOOST_REQUIRE_EQUAL(result.size(), 1U);
+    single = result[0].wkt();
+  }
+  {
+    Trax::Contour::set_worker_threads(2);
+    Trax::Contour contourer;
+    contourer.closed_range(true);
+    contourer.threads(2);
+    auto result = contourer.isobands(grid, limits);
+    Trax::Contour::set_worker_threads(0);
+    BOOST_REQUIRE_EQUAL(result.size(), 1U);
+    threaded = result[0].wkt();
+  }
+
+  BOOST_CHECK_EQUAL(single, "GEOMETRYCOLLECTION EMPTY");
+  BOOST_CHECK_EQUAL(threaded, single);
+}

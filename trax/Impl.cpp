@@ -634,7 +634,8 @@ GeometryCollections Contour::Impl::isobands_parallel(const Grid& grid,
     auto sub = std::make_shared<Impl>();
     sub->m_itype = m_itype;
     sub->m_strict = m_strict;
-    sub->m_closed_range = m_closed_range;
+    // The limits have already been adjusted for a closed range, do not adjust them again
+    sub->m_closed_range = false;
     sub->m_shell = m_shell;
     sub->m_subdivide = m_subdivide;
     sub->init(sub_limits, nx, ny);
