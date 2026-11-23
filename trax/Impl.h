@@ -100,6 +100,10 @@ class Contour::Impl
 
   // Requested isobands
   IsobandLimits m_isoband_limits;
+
+  // Largest upper limit of the sorted isobands up to each index: unlike the upper limits it is
+  // always in ascending order also when the isobands overlap or are nested
+  std::vector<float> m_isoband_max_hi;
   bool m_contour_missing = false;
 
   // Extra shell extent or NaN if there is none

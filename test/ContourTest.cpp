@@ -948,3 +948,47 @@ BOOST_AUTO_TEST_CASE(duplicate_levels_get_their_own_results)
   BOOST_CHECK(!bands[0].empty());
   BOOST_CHECK_EQUAL(bands[0].wkt(), bands[1].wkt());
 }
+
+BOOST_AUTO_TEST_CASE(nested_isobands)
+{
+  BOOST_TEST_MESSAGE("+ [Trax::Contour an isoband containing later isobands is not skipped]");
+
+  // Columns 150, 150, 35, 35: when the isobands are sorted by their lower limits, the upper
+  // limits 100, 20, 40 are not in ascending order.
+  Trax::TestGrid grid(4, 2, 0.0, 0.0, 30.0, 10.0);
+  for (int j = 0; j < 2; ++j)
+  {
+    grid.set(0, j, 150.0f);
+    grid.set(1, j, 150.0f);
+    grid.set(2, j, 35.0f);
+    grid.set(3, j, 35.0f);
+  }
+
+  Trax::IsobandLimits limits;
+  limits.add(0.0f, 100.0f);
+  limits.add(10.0f, 20.0f);
+  limits.add(30.0f, 40.0f);
+
+  Trax::Contour contourer;
+  contourer.interpolation(Trax::InterpolationType::Linear);
+  auto result = contourer.isobands(grid, limits);
+
+  // The same isobands one by one
+
+  Trax::GeometryCollections expected;
+  for (const auto& range : {std::make_pair(0.0f, 100.0f),
+                            std::make_pair(10.0f, 20.0f),
+                            std::make_pair(30.0f, 40.0f)})
+  {
+    Trax::IsobandLimits single;
+    single.add(range.first, range.second);
+    Trax::Contour single_contourer;
+    single_contourer.interpolation(Trax::InterpolationType::Linear);
+    expected.push_back(single_contourer.isobands(grid, single).at(0));
+  }
+
+  BOOST_REQUIRE_EQUAL(result.size(), 3U);
+  BOOST_CHECK(!expected[0].empty());
+  for (auto i = 0UL; i < result.size(); i++)
+    BOOST_CHECK_EQUAL(result[i].wkt(), expected[i].wkt());
+}

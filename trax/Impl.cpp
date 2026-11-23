@@ -287,6 +287,18 @@ void Contour::Impl::init(const IsobandLimits& limits, std::size_t width, std::si
     throw Fmi::Exception(BCP, "Isoband limits not valid")
         .addParameter("Limits", m_isoband_limits.dump());
 
+  // The isobands are sorted by their lower limits. The upper limits are not necessarily in
+  // ascending order (0..100, 10..20, 30..40), but the largest one so far is. NaN is skipped.
+  m_isoband_max_hi.clear();
+  m_isoband_max_hi.reserve(m_isoband_limits.size());
+  auto max_hi = -std::numeric_limits<float>::infinity();
+  for (auto i = 0UL; i < m_isoband_limits.size(); i++)
+  {
+    if (m_isoband_limits[i].hi() > max_hi)
+      max_hi = m_isoband_limits[i].hi();
+    m_isoband_max_hi.push_back(max_hi);
+  }
+
   // Flag whether we should contour all valid values for later inversion to missing values
   // Range sorting forces this case to be the first one in the list of isobands.
   if (!m_isoband_limits.empty())
@@ -400,9 +412,11 @@ bool Contour::Impl::update_isobands_to_check(const MinMax& minmax)
   m_min_index = std::max(m_min_index, n0);
   m_max_index = std::max(m_max_index, n0);
 
-  while (m_min_index > n0 && minvalue < m_isoband_limits[m_min_index - 1].hi())
+  // Find the first isoband whose upper limit is above the minimum. The search uses the largest
+  // upper limit so far, since an earlier isoband may contain the later ones.
+  while (m_min_index > n0 && minvalue < m_isoband_max_hi[m_min_index - 1])
     --m_min_index;
-  while (m_min_index + 1 < n && minvalue >= m_isoband_limits[m_min_index].hi())
+  while (m_min_index + 1 < n && minvalue >= m_isoband_max_hi[m_min_index])
     ++m_min_index;
 
   m_max_index = std::max(m_max_index, m_min_index);
