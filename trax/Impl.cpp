@@ -505,10 +505,12 @@ void Contour::Impl::isoline(int index, const Cell& c)
 namespace
 {
 // Extract data from grid valid area. Infinite values are treated as missing
-// like NaN, interpolating towards them would produce NaN coordinates.
+// like NaN, interpolating towards them would produce NaN coordinates. The same
+// applies to values <= -1 in logarithmic interpolation, log1p is not finite for them.
 void fill_buffers(const Grid& grid,
                   const std::array<long, 4>& area,
                   std::size_t j,
+                  bool logarithmic,
                   std::vector<GridPoint>& points)
 {
   auto imin = area[0];
@@ -516,7 +518,7 @@ void fill_buffers(const Grid& grid,
   {
     auto ii = i + imin;
     float z = grid(ii, j);
-    if (std::isinf(z))
+    if (std::isinf(z) || (logarithmic && z <= -1))
       z = std::numeric_limits<float>::quiet_NaN();
     points[i] = GridPoint(grid.x(ii, j), grid.y(ii, j), z);
   }
@@ -545,7 +547,8 @@ void Contour::Impl::contour_rows(const Grid& grid,
   // and just swap them after each row to avoid unnecessary copying.
   std::vector<GridPoint> row1(nx);
   std::vector<GridPoint> row2(nx);
-  fill_buffers(grid, bbox, jmin, row1);
+  const bool logarithmic = (m_itype == InterpolationType::Logarithmic);
+  fill_buffers(grid, bbox, jmin, logarithmic, row1);
 
   std::vector<long> loop_limits;
   if (!needs_two_passes)
@@ -557,7 +560,7 @@ void Contour::Impl::contour_rows(const Grid& grid,
   {
     Fmi::check_cancelled();
 
-    fill_buffers(grid, bbox, j + 1, row2);  // update the 2nd row
+    fill_buffers(grid, bbox, j + 1, logarithmic, row2);  // update the 2nd row
 
     // Keep Cell i,j coordinates continuous by applying a shift in the second loop
     auto ishift = 0;

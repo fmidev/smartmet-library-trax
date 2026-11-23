@@ -992,3 +992,63 @@ BOOST_AUTO_TEST_CASE(nested_isobands)
   for (auto i = 0UL; i < result.size(); i++)
     BOOST_CHECK_EQUAL(result[i].wkt(), expected[i].wkt());
 }
+
+BOOST_AUTO_TEST_CASE(logarithmic_values_without_logarithm_are_missing)
+{
+  BOOST_TEST_MESSAGE("+ [Trax::Contour values <= -1 are missing in logarithmic interpolation]");
+
+  // log1p is -inf for -1 and NaN for values below it
+  const int nx = 4;
+  const int ny = 4;
+  Trax::TestGrid grid(nx, ny, 0.0, 0.0, 30.0, 30.0);
+  for (int j = 0; j < ny; ++j)
+    for (int i = 0; i < nx; ++i)
+      grid.set(i, j, 10.0F);
+  grid.set(1, 1, -2.0F);
+  grid.set(2, 2, -1.0F);
+
+  Trax::IsobandLimits limits;
+  limits.add(0.0F, 5.0F);
+  limits.add(5.0F, 20.0F);
+
+  Trax::IsolineValues values;
+  values.add(5.0F);
+
+  Trax::Contour contourer;
+  contourer.interpolation(Trax::InterpolationType::Logarithmic);
+
+  for (const auto& geom : contourer.isobands(grid, limits))
+    for (const auto& polygon : geom.polygons())
+    {
+      BOOST_CHECK(all_finite(polygon.exterior().xcoordinates()));
+      BOOST_CHECK(all_finite(polygon.exterior().ycoordinates()));
+      for (const auto& hole : polygon.holes())
+      {
+        BOOST_CHECK(all_finite(hole.xcoordinates()));
+        BOOST_CHECK(all_finite(hole.ycoordinates()));
+      }
+    }
+
+  for (const auto& geom : contourer.isolines(grid, values))
+    for (const auto& line : geom.polylines())
+    {
+      BOOST_CHECK(all_finite(line.xcoordinates()));
+      BOOST_CHECK(all_finite(line.ycoordinates()));
+    }
+
+  // The result is the same as with missing values in the grid
+
+  Trax::TestGrid missing_grid(nx, ny, 0.0, 0.0, 30.0, 30.0);
+  for (int j = 0; j < ny; ++j)
+    for (int i = 0; i < nx; ++i)
+      missing_grid.set(i, j, 10.0F);
+  missing_grid.set(1, 1, std::numeric_limits<float>::quiet_NaN());
+  missing_grid.set(2, 2, std::numeric_limits<float>::quiet_NaN());
+
+  const auto bands = contourer.isobands(grid, limits);
+  const auto missing_bands = contourer.isobands(missing_grid, limits);
+  BOOST_REQUIRE_EQUAL(bands.size(), missing_bands.size());
+  for (auto i = 0UL; i < bands.size(); i++)
+    BOOST_CHECK_EQUAL(bands[i].wkt(), missing_bands[i].wkt());
+  BOOST_CHECK(!bands[1].empty());
+}
