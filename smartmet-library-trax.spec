@@ -18,7 +18,7 @@
 
 Summary: Trax library
 Name: %{SPECNAME}
-Version: 26.11.27
+Version: 26.12.2
 Release: 1%{?dist}.fmi
 License: MIT
 Group: Development/Libraries
@@ -27,14 +27,14 @@ Source0: %{name}.tar.gz
 BuildRoot: %{_tmppath}/%{name}-%{version}-%{release}-buildroot-%(%{__id_u} -n)
 BuildRequires: %{smartmet_boost}-devel
 BuildRequires: gcc-c++
-BuildRequires: smartmet-library-macgyver-devel >= 26.11.26
+BuildRequires: smartmet-library-macgyver-devel >= 26.12.2
 BuildRequires: make
 BuildRequires: rpm-build
 BuildRequires: gdal312-devel
 BuildRequires: geos313-devel
 BuildRequires: %{smartmet_fmt_devel}
 BuildRequires: libcurl-devel >= 7.68.0
-Requires: smartmet-library-macgyver >= 26.11.26
+Requires: smartmet-library-macgyver >= 26.12.2
 Requires: gdal312
 Requires: geos313
 Requires: %{smartmet_fmt}
@@ -46,7 +46,7 @@ Provides: %{LIBNAME}
 #TestRequires: fmt-devel
 #TestRequires: geos313-devel
 #TestRequires: gdal312-devel
-#TestRequires: smartmet-library-macgyver-devel >= 26.11.26
+#TestRequires: smartmet-library-macgyver-devel >= 26.12.2
 %description
 Isoline/isoband calculation library.
 
@@ -72,7 +72,7 @@ rm -rf $RPM_BUILD_ROOT
 Summary: Isoband/isoline calculation development files
 Provides: %{SPECNAME}-devel
 Requires: %{SPECNAME} = %{version}-%{release}
-Requires: smartmet-library-macgyver-devel >= 26.11.26
+Requires: smartmet-library-macgyver-devel >= 26.12.2
 BuildRequires: %{smartmet_boost}-devel
 BuildRequires: gcc-c++
 %if %{defined el7}
@@ -90,6 +90,11 @@ Trax isoline/isoband calculation library development files
 %{_includedir}/smartmet/%{DIRNAME}
 
 %changelog
+* Wed Dec 2 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.2-1.fmi
+- Fixed a stack buffer overflow with subdivide(10) in saddle cells with three levels
+- Fixed desliver reading before the first vertex after a spike at the start
+- The level search is reset when a Contour object is reused
+
 * Fri Nov 27 2026 Andris Pavēnis <andris.pavenis@fmi.fi> 26.11.27-1.fmi
 - Add cancelation check in possibly long operations
 
