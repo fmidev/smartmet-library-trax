@@ -19,7 +19,7 @@
 Summary: Trax library
 Name: %{SPECNAME}
 Version: 26.12.3
-Release: 2%{?dist}.fmi
+Release: 3%{?dist}.fmi
 License: MIT
 Group: Development/Libraries
 URL: https://github.com/fmidev/smartmet-library-trax
@@ -90,6 +90,9 @@ Trax isoline/isoband calculation library development files
 %{_includedir}/smartmet/%{DIRNAME}
 
 %changelog
+* Thu Dec 3 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.3-3.fmi
+- Fixed gaps between isobands in saddle cells with three levels, corners at the lower limit next to missing corners, duplicate isovalues and limits, isobands containing later isobands, logarithmic interpolation of values without a logarithm
+
 * Thu Dec 3 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.3-2.fmi
 - Wait for all threads before reporting a contouring failure
 - Do not raise the upper limit of a closed range twice when contouring with threads
