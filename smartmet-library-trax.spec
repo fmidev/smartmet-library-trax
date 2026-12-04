@@ -73,6 +73,8 @@ Summary: Isoband/isoline calculation development files
 Provides: %{SPECNAME}-devel
 Requires: %{SPECNAME} = %{version}-%{release}
 Requires: smartmet-library-macgyver-devel >= 26.12.3-3
+Requires: gdal312-devel
+Requires: geos313-devel
 BuildRequires: %{smartmet_boost}-devel
 BuildRequires: gcc-c++
 %if %{defined el7}
