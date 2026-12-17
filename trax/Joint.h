@@ -13,7 +13,7 @@ struct Joint
   Joint* prev = nullptr;  // previous vertex on the path
   Joint* next = nullptr;  // next vertex on the path
   Joint* alt = nullptr;   // next alternate vertex if any, circular linked list
-  Vertex vertex;          // this vertex, may have duplicates
+  [[no_unique_address]] Vertex vertex;  // Let used occupy the tail padding of Vertex.
   bool used = false;      // has path through 'next' been used already
 };
 
