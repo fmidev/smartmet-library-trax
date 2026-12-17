@@ -18,8 +18,8 @@
 
 Summary: Trax library
 Name: %{SPECNAME}
-Version: 26.12.3
-Release: 3%{?dist}.fmi
+Version: 26.12.17
+Release: 1%{?dist}.fmi
 License: MIT
 Group: Development/Libraries
 URL: https://github.com/fmidev/smartmet-library-trax
@@ -92,6 +92,9 @@ Trax isoline/isoband calculation library development files
 %{_includedir}/smartmet/%{DIRNAME}
 
 %changelog
+* Thu Dec 17 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.17-1.fmi
+- Fixed isobands of grids with a row collapsed into a point, such as a pole of global data in a polar map: an isoband reaching the point in several sectors was not a valid polygon, since its ring passed through the point several times via different vertices
+
 * Thu Dec 3 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.3-3.fmi
 - Fixed gaps between isobands in saddle cells with three levels, corners at the lower limit next to missing corners, duplicate isovalues and limits, isobands containing later isobands, logarithmic interpolation of values without a logarithm
 
