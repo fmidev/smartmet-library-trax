@@ -53,7 +53,9 @@ JointPool::iterator find_match(const Vertex& vertex,
     auto* j = *it;
     if (j->vertex == vertex && !j->used)
       return it;
-    if (j->vertex.column + 1 < vertex.column)
+    // Subdivision samples have sentinel columns, outside the sorted grid.
+    // They cannot bound the search for a matching edge in this cell.
+    if (!is_interior(j->vertex.type) && j->vertex.column + 1 < vertex.column)
       break;
   }
 

@@ -1,3 +1,6 @@
+#include "Cell.h"
+#include "CellBuilder.h"
+#include "JointMerger.h"
 #include "Contour.h"
 #include "GeometryCollection.h"
 #include "Geos.h"
@@ -7,6 +10,7 @@
 #include "Polygon.h"
 #include "Polyline.h"
 #include "TestGrid.h"
+#include "Topology.h"
 #include <boost/test/included/unit_test.hpp>
 #include <fmt/format.h>
 #include <geos/geom/GeometryFactory.h>
@@ -1051,4 +1055,157 @@ BOOST_AUTO_TEST_CASE(logarithmic_values_without_logarithm_are_missing)
   for (auto i = 0UL; i < bands.size(); i++)
     BOOST_CHECK_EQUAL(bands[i].wkt(), missing_bands[i].wkt());
   BOOST_CHECK(!bands[1].empty());
+}
+
+BOOST_AUTO_TEST_CASE(subdivision_at_exact_corners_terminates)
+{
+  // Reduced from a short-shell exception and a loop in parallel ring tracing.
+  // The maximum is reached only along edges and at isolated points.
+  const float fields[][9] = {{1, 1, 0, 1, 0, 0, 0, 0, 0},
+                             {5, 5, -0.5F, 5, 1.5F, 5, 5, 5, 5}};
+  Trax::Contour::set_worker_threads(3);
+  struct ResetPool
+  {
+    ~ResetPool() { Trax::Contour::set_worker_threads(0); }
+  } reset;
+
+  for (const auto& z : fields)
+  {
+    Trax::TestGrid grid(3, 3, 0, 0, 2, 2);
+    for (int i = 0; i < 9; ++i)
+      grid.set(i % 3, i / 3, z[i]);
+    Trax::IsobandLimits limits;
+    limits.add(z[0], z[0] + 1);
+    limits.add(-1, z[0]);
+    for (int n : {2, 3, 10})
+    {
+      std::string serial;
+      for (int threads : {1, 4})
+      {
+        Trax::Contour c;
+        c.threads(threads);
+        c.strict(true);
+        c.validate(true);
+        c.subdivide(n);
+        auto result = c.isobands(grid, limits);
+        BOOST_REQUIRE_EQUAL(result.size(), 2U);
+        BOOST_CHECK(result[0].empty());
+        BOOST_CHECK_CLOSE(total_area(result[1]), 4.0, 1e-6);
+        if (threads == 1)
+          serial = result[1].wkt();
+        else
+          BOOST_CHECK_EQUAL(result[1].wkt(), serial);
+      }
+    }
+  }
+}
+
+BOOST_AUTO_TEST_CASE(subdivision_samples_do_not_hide_row_matches)
+{
+  // A backward row search must look past the synthetic interior columns.
+  Trax::TestGrid grid(3, 3, 0, 0, 2, 2);
+  for (int i = 0; i < 9; ++i)
+    grid.set(i % 3, i / 3, 0.5F);
+  // Mask just the upper-right cell. With all four cells valid, the
+  // next match moves the search hint and hides the original failure.
+  grid.set(2, 2, NAN, NAN);
+  grid.set(1, 0, 6.5F);
+  grid.set(1, 1, 1.5F);
+  Trax::IsobandLimits limits;
+  limits.add(1, 2);
+  Trax::Contour c;
+  c.subdivide(2);
+  c.strict(true);
+  c.validate(true);
+  auto result = c.isobands(grid, limits);
+  BOOST_REQUIRE_EQUAL(result[0].polygons().size(), 1U);
+  BOOST_CHECK(validate(result[0]).empty());
+}
+
+BOOST_AUTO_TEST_CASE(subdivided_bands_share_the_same_boundary)
+{
+  Trax::TestGrid grid(2, 2, 0, 0, 1, 1);
+  Trax::IsobandLimits limits;
+  limits.add(-2, 3);
+  limits.add(3, 4);
+  limits.add(4, 6);
+  for (float opposite : {4.0F, 5.0F})
+  {
+    grid.set(0, 0, -1.0F);
+    grid.set(0, 1, 4.0F);
+    grid.set(1, 1, 4.0F);
+    grid.set(1, 0, opposite);
+    Trax::Contour c;
+    c.subdivide(3);
+    c.strict(true);
+    c.validate(true);
+    auto result = c.isobands(grid, limits);
+    BOOST_CHECK_CLOSE(total_area(result[0]) + total_area(result[1]) + total_area(result[2]),
+                      1.0, 1e-6);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(collapsed_holes_are_not_promoted_to_shells)
+{
+  Trax::Polygons polygons;
+  Trax::Polylines shells;
+  Trax::Holes holes{{0, 0, 1, 0, 0, 0}, {0, 0, 1, 0, 0, 1, 0, 0}};
+  Trax::build_polygons(polygons, shells, holes);
+  BOOST_REQUIRE_EQUAL(polygons.size(), 1U);
+  BOOST_CHECK_EQUAL(polygons.front().exterior().size(), 4U);
+}
+
+BOOST_AUTO_TEST_CASE(subdivision_does_not_inflate_a_corner_hit)
+{
+  // Both intersections land on the same corner. Check before ring assembly,
+  // which can otherwise hide the zero-area cell by dropping its shell.
+  const Trax::Cell cell({0, 0, 1}, {0, 1, 0}, {1, 1, 0}, {1, 0, 0}, 0, 0);
+  Trax::JointMerger merger;
+  Trax::CellBuilder::isoband_linear(merger, cell, Trax::Range(1, 2), 3);
+  BOOST_CHECK_EQUAL(merger.pool().size(), 0U);
+}
+
+BOOST_AUTO_TEST_CASE(subdivision_does_not_inflate_a_threshold_edge)
+{
+  // Only the bottom edge meets the lower limit. Unequal top corners make
+  // the bilinear coefficient nonzero, but there is no area to contour.
+  const Trax::Cell cell({0, 0, 1}, {0, 1, 0}, {1, 1, 0.5F}, {1, 0, 1}, 0, 0);
+  Trax::JointMerger merger;
+  Trax::CellBuilder::isoband_linear(merger, cell, Trax::Range(1, 2), 3);
+  BOOST_CHECK_EQUAL(merger.pool().size(), 0U);
+}
+
+BOOST_AUTO_TEST_CASE(exhausted_junction_cannot_close_a_ring)
+{
+  // Both outgoing edges at C are consumed. Following C -> A again would
+  // fabricate a triangle. This finite graph tests the cycle guard directly.
+  for (bool strict : {false, true})
+  {
+    Trax::JointPool pool;
+    auto corner = [&](int x, int y) {
+      return pool.create(Trax::Vertex(x, y, Trax::VertexType::Corner, x, y, false));
+    };
+    auto* a = corner(0, 0);
+    auto* b = corner(0, 1);
+    auto* c = corner(1, 0);
+    auto* alt = corner(1, 0);
+    a->next = b;
+    b->next = c;
+    c->next = a;
+    a->prev = c;
+    b->prev = a;
+    c->prev = b;
+    alt->prev = alt->next = alt;
+    c->alt = alt;
+    alt->alt = c;
+    c->used = alt->used = true;
+    Trax::Polylines shells;
+    Trax::Holes holes;
+    if (strict)
+      BOOST_CHECK_THROW(Trax::build_rings(shells, holes, pool, strict), std::exception);
+    else
+      BOOST_CHECK_NO_THROW(Trax::build_rings(shells, holes, pool, strict));
+    BOOST_CHECK(shells.empty());
+    BOOST_CHECK(holes.empty());
+  }
 }

@@ -388,6 +388,26 @@ void JointBuilder<Logarithmic>::densify(const Cell& c, Edge ea, Edge eb, float l
   edge_uv(ea, edge_s(ea, z1, z2, z3, z4, zc), ua, va);
   edge_uv(eb, edge_s(eb, z1, z2, z3, z4, zc), ub, vb);
 
+  // At an exact corner hit the two intersections may be the same point.
+  // Interior vertices would keep that point from collapsing during merging.
+  if (ua == ub && va == vb)
+    return;
+
+  // At an edge equal to the contour, no interior samples are needed.
+  if ((c.p1.z == limit || c.p3.z == limit) && (c.p2.z == limit || c.p4.z == limit))
+    return;
+
+  // If a constant edge is straddled by the opposite edge, the level at
+  // that edge splits into two straight branches. Use the same linear
+  // fallback for every level in this cell, including adjacent bands, so
+  // a curved contour cannot cross the straight marching-squares segment.
+  auto splits = [](float a, float b, float x, float y) {
+    return a == b && ((x < a && y > a) || (x > a && y < a));
+  };
+  if (splits(c.p1.z, c.p2.z, c.p3.z, c.p4.z) || splits(c.p2.z, c.p3.z, c.p4.z, c.p1.z) ||
+      splits(c.p3.z, c.p4.z, c.p1.z, c.p2.z) || splits(c.p4.z, c.p1.z, c.p2.z, c.p3.z))
+    return;
+
   const bool u_dominant = std::abs(ub - ua) >= std::abs(vb - va);
   const bool ghost = (static_cast<double>(limit) != static_cast<double>(m_range.lo()));
 
@@ -575,10 +595,37 @@ void JointBuilder<Logarithmic>::build_linear(const Cell& c)
     m_gp[3] = &c.p4;
   }
 
-  const auto c1 = place(c.p1.z, m_range);
-  const auto c2 = place(c.p2.z, m_range);
-  const auto c3 = place(c.p3.z, m_range);
-  const auto c4 = place(c.p4.z, m_range);
+  auto c1 = place(c.p1.z, m_range);
+  auto c2 = place(c.p2.z, m_range);
+  auto c3 = place(c.p3.z, m_range);
+  auto c4 = place(c.p4.z, m_range);
+
+  // With three equal corners, the bilinear surface is strictly on the
+  // fourth corner's side of that value everywhere inside the cell. The
+  // limiting contour follows two edges, not the diagonal between them.
+  // Classify the edges from the interior so adjacent bands retain the same
+  // curved boundary at their other limit. Keep linear and missing cells as-is.
+  if (m_subdivide >= 2 && !m_isoline && c1 != Place::Invalid && c2 != Place::Invalid &&
+      c3 != Place::Invalid && c4 != Place::Invalid)
+  {
+    auto three_at = [&](float z) {
+      return (c.p1.z == z) + (c.p2.z == z) + (c.p3.z == z) + (c.p4.z == z) == 3;
+    };
+    if (three_at(m_range.lo()) &&
+        (c1 == Place::Below || c2 == Place::Below || c3 == Place::Below || c4 == Place::Below))
+    {
+      finish_cell();
+      return;
+    }
+    if (three_at(m_range.hi()) &&
+        (c1 != Place::Above || c2 != Place::Above || c3 != Place::Above || c4 != Place::Above))
+    {
+      if (c1 == Place::Above) c1 = Place::Inside;
+      if (c2 == Place::Above) c2 = Place::Inside;
+      if (c3 == Place::Above) c3 = Place::Inside;
+      if (c4 == Place::Above) c4 = Place::Inside;
+    }
+  }
 
   // Note that clockwise orientation must be produced at all times to
   // make sure shell / hole winding rules will be obeyed in the final

@@ -91,7 +91,8 @@ inline bool has_duplicates(Joint* j)
 Duplicates get_duplicates(Joint* j)
 {
   Duplicates ret;
-  ret.push_back(j);
+  if (!j->used)
+    ret.push_back(j);
 
   auto* i = j;
   while ((i = i->alt) != j)  // push until reached j again
@@ -297,10 +298,14 @@ Polylines extract_right_turning_sequence(Joint* joint, bool strict, bool verbose
 
         // Note that we do not remove the best joint from the sequence of alternatives
         // since eventually we'd lose information on which vertices contain alternatives
-        // and hence would not know when to interrupt the right turning sequence. Instead,
-        // Joints::duplicates will return used joints too.
+        // and hence would not know when to interrupt the right turning sequence.
+        // Keep the chain intact but only follow unused outgoing edges.
 
         auto duplicates = get_duplicates(joint);
+        // Like an exhausted single continuation above, a depleted junction
+        // cannot complete the path. Never revisit an already consumed edge.
+        if (duplicates.empty() && !strict)
+          return {};
         auto* best = select_right_turn(vertex, polylines, duplicates);
         best->used = true;
         joint = best->next;
@@ -612,8 +617,10 @@ void build_polygons(Polygons& polygons, Polylines& shells, Holes& holes)
     {
       auto& hole = *it;  // shorthand variable
 
-      if (hole.size() < 4)  // discard too small holes
-        ++it;
+      // Unassigned holes are promoted to shells below. Remove collapsed
+      // rings here so they cannot reach the Polygon constructor.
+      if (hole.size() < 4)
+        it = holes.erase(it);
       else
       {
         auto candidates = possible_shells(rtree, hole);
