@@ -1,5 +1,6 @@
 #pragma once
 #include "Builder.h"
+#include "Segments.h"
 #include "Cell.h"
 #include "Contour.h"
 #include "GeometryCollection.h"
@@ -112,6 +113,9 @@ class Contour::Impl
   // Unfinished geometries, one for each contour
   using Builders = std::vector<Builder>;
   Builders m_builders;
+  Vertices m_scratch;  // Private to this row-band worker.
+  bool m_direct = false;
+  std::vector<SegmentBatch> m_segments;
 
   // The range of isolinevalues or isobandlimits to be processed.
   //

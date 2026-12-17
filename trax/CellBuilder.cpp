@@ -49,7 +49,11 @@ template <bool Logarithmic>
 class JointBuilder
 {
  public:
-  JointBuilder(JointMerger& joints, const Range& range) : m_range(range), m_joints(joints) {}
+  JointBuilder(JointMerger& joints, const Range& range, Vertices& scratch)
+      : m_range(range), m_joints(joints), m_vertices(scratch)
+  {
+    m_vertices.clear();
+  }
 
   void build_linear(const Cell& c);
   void build_midpoint(const Cell& c, double shell);
@@ -123,7 +127,7 @@ class JointBuilder
 
   Range m_range;
   JointMerger& m_joints;
-  Vertices m_vertices;
+  Vertices& m_vertices;
   bool m_isoline = false;
   int m_subdivide = 0;  // 0 = off; N>0 = insert N-1 Interior samples per curve segment
 };
@@ -2775,16 +2779,23 @@ namespace CellBuilder
 {
 void isoband_linear(JointMerger& joints, const Cell& c, const Range& range, int subdivide)
 {
-  JointBuilder<false> b(joints, range);
+  Vertices scratch;
+  JointBuilder<false> b(joints, range, scratch);
   b.set_subdivide(subdivide);
   b.build_linear(c);
 }
 
 void isoline_linear(JointMerger& joints, const Cell& c, float limit, int subdivide)
 {
+  Vertices scratch;
+  isoline_linear(joints, c, limit, subdivide, scratch);
+}
+
+void isoline_linear(JointMerger& joints, const Cell& c, float limit, int subdivide, Vertices& scratch)
+{
   auto hilimit = (std::isnan(limit) ? limit : std::numeric_limits<float>::infinity());
   Range range(limit, hilimit);
-  JointBuilder<false> b(joints, range);
+  JointBuilder<false> b(joints, range, scratch);
   b.set_isoline_mode();
   b.set_subdivide(subdivide);
   b.build_linear(c);
@@ -2792,7 +2803,8 @@ void isoline_linear(JointMerger& joints, const Cell& c, float limit, int subdivi
 
 void isoband_logarithmic(JointMerger& joints, const Cell& c, const Range& range, int subdivide)
 {
-  JointBuilder<true> b(joints, range);
+  Vertices scratch;
+  JointBuilder<true> b(joints, range, scratch);
   b.set_subdivide(subdivide);
   b.build_linear(c);
 }
@@ -2801,7 +2813,8 @@ void isoline_logarithmic(JointMerger& joints, const Cell& c, float limit, int su
 {
   auto hilimit = (std::isnan(limit) ? limit : std::numeric_limits<float>::infinity());
   Range range(limit, hilimit);
-  JointBuilder<true> b(joints, range);
+  Vertices scratch;
+  JointBuilder<true> b(joints, range, scratch);
   b.set_isoline_mode();
   b.set_subdivide(subdivide);
   b.build_linear(c);
@@ -2809,7 +2822,8 @@ void isoline_logarithmic(JointMerger& joints, const Cell& c, float limit, int su
 
 void isoband_midpoint(JointMerger& joints, const Cell& c, const Range& range, double shell)
 {
-  JointBuilder<false> b(joints, range);
+  Vertices scratch;
+  JointBuilder<false> b(joints, range, scratch);
   b.build_midpoint(c, shell);
 }
 

@@ -249,6 +249,7 @@ void Contour::set_worker_threads(std::size_t n)
 // Prepare for isoline calculations
 void Contour::Impl::init(const IsolineValues& values, std::size_t width, std::size_t height)
 {
+  m_segments.clear();
   m_isoline_values = values;
 
   // Start the level search from the beginning, the levels of a previous call do not apply
@@ -275,6 +276,7 @@ void Contour::Impl::init(const IsolineValues& values, std::size_t width, std::si
 // Prepare for isoband calculations
 void Contour::Impl::init(const IsobandLimits& limits, std::size_t width, std::size_t height)
 {
+  m_segments.clear();
   m_isoband_limits = limits;
 
   // Start the level search from the beginning, the levels of a previous call do not apply
@@ -434,14 +436,40 @@ bool Contour::Impl::update_isobands_to_check(const MinMax& minmax)
   return ok;
 }
 
+namespace
+{
+// A flat cell exactly on a linear isoline produces four non-ghost corners.
+// Preserve the builder's insertion order and all shared-edge cancellations.
+void merge_plateau(JointMerger& merger, const Cell& c, Vertices& corners)
+{
+  corners.clear();
+  corners.push_back(Vertex(c.i, c.j, VertexType::Corner, c.p1.x, c.p1.y, false));
+  corners.push_back(Vertex(c.i, c.j + 1, VertexType::Corner, c.p2.x, c.p2.y, false));
+  corners.push_back(Vertex(c.i + 1, c.j + 1, VertexType::Corner, c.p3.x, c.p3.y, false));
+  corners.push_back(Vertex(c.i + 1, c.j, VertexType::Corner, c.p4.x, c.p4.y, false));
+  merger.merge_cell(corners);
+  merger.finish_cell();
+}
+}  // namespace
+
 void Contour::Impl::isoline(const Cell& c)
 {
-  if (update_isolines_to_check(minmax(c)))
+  const float z1 = c.p1.z, z2 = c.p2.z, z3 = c.p3.z, z4 = c.p4.z;
+  const bool missing = std::isnan(z1) || std::isnan(z2) || std::isnan(z3) || std::isnan(z4);
+  const auto range = missing ? minmax(c)
+                             : MinMax{std::min({z1, z2, z3, z4}), std::max({z1, z2, z3, z4})};
+  if (update_isolines_to_check(range))
   {
-    // Process isolines/isobands min_index...max_index
-
     for (auto index = m_min_index; index <= m_max_index; ++index)
-      isoline(index, c);
+    {
+      if (!m_segments.empty())
+        m_segments[index].add(c, m_isoline_values[index]);
+      else if (!missing && range.first == range.second && range.first == m_isoline_values[index] &&
+               m_itype == InterpolationType::Linear)
+        merge_plateau(m_builders[index].merger(), c, m_scratch);
+      else
+        isoline(index, c);
+    }
   }
 
   // Contour valid values if not handled above for later inversion to missing values
@@ -492,7 +520,7 @@ void Contour::Impl::isoline(int index, const Cell& c)
   switch (m_itype)
   {
     case InterpolationType::Linear:
-      CellBuilder::isoline_linear(merger, c, limit, m_subdivide);
+      CellBuilder::isoline_linear(merger, c, limit, m_subdivide, m_scratch);
       break;
     case InterpolationType::Logarithmic:
       CellBuilder::isoline_logarithmic(merger, c, limit, m_subdivide);
@@ -504,6 +532,60 @@ void Contour::Impl::isoline(int index, const Cell& c)
 
 namespace
 {
+// Estimate staging pressure once for the whole grid. All workers must agree
+// on the assembly path. Sampling affects cost only, never cell eligibility.
+bool prefer_segments(const Grid& grid, const std::array<long, 4>& box, const IsolineValues& levels)
+{
+  const auto width = box[2] - box[0] + 1;
+  const auto height = box[3] - box[1] + 1;
+  if (width < 64 || height < 64)
+    return true;
+
+  // Stratify the samples, varying the offset to avoid locking onto periodic data.
+  constexpr int side = 16;
+  unsigned seed = 17;
+  auto offset = [&seed](long length, int bin)
+  {
+    seed = seed * 1664525u + 1013904223u;
+    return (bin * 256L + (seed >> 24)) * length / (side * 256L);
+  };
+  int crossings = 0;
+  int hits = 0;
+  for (int y = 0; y < side; ++y)
+    for (int x = 0; x < side; ++x)
+    {
+      const auto i = box[0] + offset(width, x);
+      const auto j = box[1] + offset(height, y);
+      if (!grid.valid(i, j))
+        continue;
+      const float a = grid(i, j), b = grid(i + 1, j);
+      const float c = grid(i, j + 1), d = grid(i + 1, j + 1);
+      if (!(std::isfinite(a) && std::isfinite(b) && std::isfinite(c) && std::isfinite(d)))
+        continue;
+      const float lo = std::min({a, b, c, d});
+      const float hi = std::max({a, b, c, d});
+      std::size_t first = 0, end = levels.size();
+      while (first < end)
+      {
+        const auto mid = first + (end - first) / 2;
+        if (levels[mid] < lo)
+          first = mid + 1;
+        else
+          end = mid;
+      }
+      // Dense fields exceed the staging budget. Exact hits force replay,
+      // but ignore flat background cells when estimating active crossings.
+      for (auto k = first; k < levels.size() && levels[k] <= hi; ++k)
+      {
+        if (lo != hi && ++crossings > side * side / 4)
+          return false;
+        if (levels[k] == a && ++hits > side * side / 2)
+          return false;
+      }
+    }
+  return true;
+}
+
 // Extract data from grid valid area. Infinite values are treated as missing
 // like NaN, interpolating towards them would produce NaN coordinates. The same
 // applies to values <= -1 in logarithmic interpolation, log1p is not finite for them.
@@ -661,6 +743,22 @@ void Contour::Impl::contour_rows(const Grid& grid,
     return;
   }
 
+  if (!isobands && m_direct && !needs_two_passes)
+  {
+    m_segments.resize(m_isoline_values.size());
+    const auto allowance = (64UL * 1024 * 1024) / sizeof(Cell) / m_segments.size();
+    std::size_t limit = 1;
+    while (limit <= allowance / 2)
+      limit *= 2;
+    for (std::size_t k = 0; k < m_segments.size(); ++k)
+    {
+      auto& batch = m_segments[k];
+      batch.limit = limit;
+      batch.builder = &m_builders[k];
+      batch.firstRow = jmin;
+      batch.lastRow = jmax;
+    }
+  }
   std::vector<long> loop_limits;
   if (!needs_two_passes)
     loop_limits = {0, nx - 1};
@@ -700,7 +798,12 @@ void Contour::Impl::contour_rows(const Grid& grid,
       ishift = loop_limits[k + 1];
     }
 
-    finish_row();
+    if (m_segments.empty())
+      finish_row();
+    else
+      for (auto& batch : m_segments)
+        if (batch.streaming)
+          batch.builder->finish_row();
     std::swap(row1, row2);  // roll down the coordinates to the bottom row
   }
 }
@@ -891,6 +994,15 @@ GeometryCollections Contour::Impl::isolines_impl(const Grid& grid,
                                                   long /* ny */)
 {
   contour_rows(grid, bbox, nx, false);
+  if (!m_segments.empty())
+  {
+    GeometryCollections geoms(m_segments.size());
+    for (std::size_t k = 0; k < m_segments.size(); ++k)
+      geoms[m_isoline_values.original_position(k)] =
+          trace_segments({&m_segments[k]}, m_isoline_values[k], bbox[0], nx, m_strict);
+    m_segments.clear();
+    return geoms;
+  }
   finish_isolines();
   return result();
 }
@@ -936,6 +1048,7 @@ GeometryCollections Contour::Impl::isolines_parallel(const Grid& grid,
     sub->m_shell = m_shell;
     sub->m_subdivide = m_subdivide;
     sub->init(sub_values, nx, ny);
+    sub->m_direct = m_direct;
 
     const std::array<long, 4> band_bbox{bbox[0], band_jmin, bbox[2], band_jmax};
     auto* raw = sub.get();
@@ -946,10 +1059,11 @@ GeometryCollections Contour::Impl::isolines_parallel(const Grid& grid,
   // Contour the bands (band 0 on this thread, the rest on the shared pool if any).
   run_bands(tasks);
 
-  // Stitch adjacent bands along their shared boundary row, per level.
-  for (auto L = 0UL; L < n; L++)
-    for (std::size_t k = 0; k + 1 < bands.size(); k++)
-      join_boundary(bands[k]->m_builders[L].merger(), bands[k + 1]->m_builders[L].merger());
+  // Segment batches join only when a level needs legacy assembly.
+  if (bands.front()->m_segments.empty())
+    for (auto L = 0UL; L < n; L++)
+      for (std::size_t k = 0; k + 1 < bands.size(); k++)
+        join_boundary(bands[k]->m_builders[L].merger(), bands[k + 1]->m_builders[L].merger());
 
   // Assemble each level's lines across all band pools (chains may span several pools). Levels are
   // independent, so assembly runs on the same worker pool, one task per level.
@@ -959,8 +1073,17 @@ GeometryCollections Contour::Impl::isolines_parallel(const Grid& grid,
   for (auto L = 0UL; L < n; L++)
   {
     finalize_tasks.emplace_back(
-        [this, L, &bands, &final_result]()
+        [this, L, &bands, &final_result, nx, &bbox]()
         {
+          if (!bands.front()->m_segments.empty())
+          {
+            std::vector<SegmentBatch*> inputs;
+            for (auto& band : bands)
+              inputs.push_back(&band->m_segments[L]);
+            final_result[m_isoline_values.original_position(L)] =
+                trace_segments(inputs, m_isoline_values[L], bbox[0], nx, m_strict);
+            return;
+          }
           std::vector<JointPool*> pools;
           pools.reserve(bands.size());
           for (auto& band : bands)
@@ -1001,6 +1124,8 @@ GeometryCollections Contour::Impl::isolines(const Grid& grid, const IsolineValue
   {
     init(limits, nx, ny);
 
+    m_direct = !m_contour_missing && m_subdivide < 2 && m_itype == InterpolationType::Linear &&
+               grid.shift() == 0 && prefer_segments(grid, bbox, m_isoline_values);
     auto res = (m_threads == 1) ? isolines_impl(grid, bbox, nx, ny)
                                  : isolines_parallel(grid, bbox, nx, ny);
 
