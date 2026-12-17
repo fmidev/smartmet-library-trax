@@ -249,6 +249,37 @@ BOOST_AUTO_TEST_CASE(periodic_duplicate_wrap_column)
   BOOST_CHECK_CLOSE((*out)(4, 0), (*out)(0, 0), 1e-3);
 }
 
+BOOST_AUTO_TEST_CASE(savitzky_golay_periodic)
+{
+  BOOST_TEST_MESSAGE("+ [Savitzky-Golay wraps periodic grids in x]");
+  // 8 distinct columns and a duplicate of the first one, and a step from 0 to 1 at the wrap.
+  // Degree 1 of size 1 is the mean of the 3x3 window, and the rows are equal.
+  auto g = make_periodic(9, 5, 8);
+  for (long j = 0; j < 5; j++)
+    for (long i = 0; i < 9; i++)
+      g->set(i, j, (i % 8) < 4 ? 1.0F : 0.0F);
+  Trax::SmoothOptions o;
+  o.method = Trax::SmoothMethod::SavitzkyGolay;
+  o.radius = 1;
+  o.degree = 1;
+  auto out = Trax::smooth(g, o);
+
+  // col0 sees col7: mean(0,1,1), col7 sees col0: mean(0,0,1), and the duplicate equals col0.
+  // Mirroring would have given 1 for col0 and the duplicate.
+  BOOST_CHECK_CLOSE((*out)(0, 2), 2.0F / 3.0F, 1e-3);
+  BOOST_CHECK_CLOSE((*out)(7, 2), 1.0F / 3.0F, 1e-3);
+  BOOST_CHECK_CLOSE((*out)(8, 2), 2.0F / 3.0F, 1e-3);
+
+  // Without periodicity the edges are mirrored as before
+  auto g2 = make_grid(9, 5, 0.0F);
+  for (long j = 0; j < 5; j++)
+    for (long i = 0; i < 9; i++)
+      g2->set(i, j, (i % 8) < 4 ? 1.0F : 0.0F);
+  auto edge = Trax::smooth(g2, o);
+  BOOST_CHECK_CLOSE((*edge)(0, 2), 1.0F, 1e-3);
+  BOOST_CHECK_CLOSE((*edge)(8, 2), 1.0F, 1e-3);
+}
+
 BOOST_AUTO_TEST_CASE(geometry_is_shared)
 {
   BOOST_TEST_MESSAGE("+ [the smoothed grid reuses the source coordinates and dimensions]");

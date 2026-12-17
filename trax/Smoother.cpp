@@ -522,8 +522,8 @@ std::shared_ptr<const Grid> smooth(std::shared_ptr<const Grid> source, const Smo
       break;
     case SmoothMethod::SavitzkyGolay:
       // Legacy method with its own mirror boundary and reject-on-NaN window; it
-      // ignores boundary/preserve_missing/passes and the periodic x-wrap.
-      values = savitzky_golay(*source, w, h, opts.radius, opts.degree);
+      // ignores boundary/preserve_missing/passes, but wraps periodic grids in x.
+      values = savitzky_golay(*source, w, h, opts.radius, opts.degree, period);
       break;
     case SmoothMethod::Pyramid:
       throw Fmi::Exception(BCP, "Trax::smooth: the Pyramid method is not implemented");

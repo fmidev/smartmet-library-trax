@@ -252,8 +252,12 @@ const int* const coeffs[6][5] = {
 // read out of bounds (the engine asserted instead); for the usual case where
 // width/height exceed the window this clamp never triggers. A NaN in any
 // contributing sample propagates, which the caller treats as "reject window".
-double mirror(const std::vector<double>& m, long w, long h, long i, long j)
+// The columns of a grid periodic in x wrap around instead.
+double mirror(const std::vector<double>& m, long w, long h, long i, long j, long period)
 {
+  if (period > 0)
+    i = ((i % period) + period) % period;
+
   const auto at = [&](long ii, long jj) -> double
   {
     ii = std::clamp(ii, 0L, w - 1);
@@ -310,14 +314,15 @@ double window_sum(const std::vector<double>& val,
                   long ii,
                   long jj,
                   int size,
-                  const int* factor)
+                  const int* factor,
+                  long period)
 {
   const int k = 2 * size + 1;
   double sum = 0.0;
   int pos = 0;
   for (int dj = 0; dj < k; ++dj)
     for (int di = 0; di < k; ++di)
-      sum += factor[pos++] * mirror(val, w, h, ii + di - size, jj + dj - size);
+      sum += factor[pos++] * mirror(val, w, h, ii + di - size, jj + dj - size, period);
   return sum;
 }
 
@@ -325,6 +330,15 @@ double window_sum(const std::vector<double>& val,
 
 std::vector<float> savitzky_golay(const Grid& grid, long w, long h, int size, int degree)
 {
+  return savitzky_golay(grid, w, h, size, degree, 0);
+}
+
+std::vector<float> savitzky_golay(
+    const Grid& grid, long w, long h, int size, int degree, long period)
+{
+  if (period < 1 || period > w)
+    period = 0;
+
   const auto n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
 
   // Materialize the values once (NaN preserved); the mirror boundary reads from
@@ -361,12 +375,19 @@ std::vector<float> savitzky_golay(const Grid& grid, long w, long h, int size, in
         continue;
       }
 
-      const double sum = window_sum(val, w, h, ii, jj, size, factor);
+      const double sum = window_sum(val, w, h, ii, jj, size, factor, period);
 
       // A NaN anywhere in the window propagated into the sum; keep the original
       // value rather than emitting NaN, exactly like the legacy filter.
       out[idx] = std::isnan(sum) ? static_cast<float>(center) : static_cast<float>(sum / denom);
     }
+
+  // A duplicate of the first column gets its value even if the duplicate itself differs
+  if (period > 0)
+    for (long jj = 0; jj < h; ++jj)
+      for (long ii = period; ii < w; ++ii)
+        out[static_cast<std::size_t>(ii) + static_cast<std::size_t>(w) * jj] =
+            out[static_cast<std::size_t>(ii - period) + static_cast<std::size_t>(w) * jj];
 
   return out;
 }
