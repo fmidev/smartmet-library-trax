@@ -48,6 +48,14 @@ class JointMerger
 
   void finish_cell();
 
+  // Only the two rightmost corners can match the next cell on this row.
+  void finish_strip()
+  {
+    m_cell_merge_end = m_last_cell_end = m_last_cell_start = m_pool.end();
+    --m_last_cell_start;
+    --m_last_cell_start;
+  }
+
   // Merge new row of elements to the previous one
   void merge_row();
 

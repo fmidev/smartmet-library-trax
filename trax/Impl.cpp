@@ -550,6 +550,117 @@ void Contour::Impl::contour_rows(const Grid& grid,
   const bool logarithmic = (m_itype == InterpolationType::Logarithmic);
   fill_buffers(grid, bbox, jmin, logarithmic, row1);
 
+  // Only a single, unambiguous owner may replace a run of ordinary cells.
+  bool strips = isobands && !needs_two_passes && !m_contour_missing &&
+                m_itype == InterpolationType::Linear && nx >= 5;
+  for (std::size_t k = 1; strips && k < m_isoband_limits.size(); ++k)
+    strips = m_isoband_limits[k - 1].hi() <= m_isoband_limits[k].lo();
+
+  if (strips)
+  {
+    // -2 invalid, -1 mixed/outside, otherwise the sole band covering the cell.
+    std::vector<int> below(nx, -1), current(nx, -1), above(nx, -1);
+    std::vector<GridPoint> row3(nx);
+    int hint = 0;
+    const int count = static_cast<int>(m_isoband_limits.size());
+    auto classify = [&](long j, const auto& bottom, const auto& top, auto& tags)
+    {
+      for (long i = 0; i < nx - 1; ++i)
+      {
+        if (!grid.valid(imin + i, j))
+        {
+          tags[i] = -2;
+          continue;
+        }
+        const float z = bottom[i].z;
+        while (hint && z < m_isoband_limits[hint].lo())
+          --hint;
+        while (hint + 1 < count && z >= m_isoband_limits[hint].hi())
+          ++hint;
+        const auto& range = m_isoband_limits[hint];
+        auto inside = [&](float v) { return v >= range.lo() && v < range.hi(); };
+        tags[i] = inside(z) && inside(top[i].z) && inside(top[i + 1].z) && inside(bottom[i + 1].z)
+                      ? hint
+                      : -1;
+      }
+    };
+    fill_buffers(grid, bbox, jmin + 1, logarithmic, row2);
+    classify(jmin, row1, row2, current);
+    for (long j = jmin; j <= jmax; ++j)
+    {
+      Fmi::check_cancelled();
+      if (j < jmax)
+      {
+        fill_buffers(grid, bbox, j + 2, logarithmic, row3);
+        classify(j + 1, row2, row3, above);
+      }
+      else
+        std::fill(above.begin(), above.end(), -1);
+
+      for (long i = 0; i < nx - 1; ++i)
+      {
+        const int level = current[i];
+        if (level == -2)
+          continue;
+        const Cell cell(row1[i], row2[i], row2[i + 1], row1[i + 1], imin + i, j);
+        if (level < 0)
+        {
+          isoband(cell);
+          continue;
+        }
+
+        // Seed the strip using normal left-edge cancellation. A full cell always
+        // ends with its upper-right and lower-right corners, in that order.
+        isoband(level, cell);
+        if (current[i + 1] != level)
+          continue;
+
+        auto& merger = m_builders[level].merger();
+        auto it = merger.pool().end();
+        Joint* bottom = *--it;
+        Joint* top = *--it;
+        const float lo = m_isoband_limits[level].lo();
+        do
+        {
+          ++i;
+          const bool last = current[i + 1] != level;
+          // Both rows must agree on every suppressed point. Keep the first
+          // cell's right edge in BOTH rows, plus every exposed boundary point.
+          auto keep = [&](const auto& other)
+          { return last || other[i - 1] != level || other[i] != level || other[i + 1] != level; };
+          const long x = i + 1;
+          if (keep(above))
+          {
+            const auto& p = row2[x];
+            auto* next =
+                merger.create(Vertex(imin + x, j + 1, VertexType::Corner, p.x, p.y, p.z != lo));
+            top->next = next;
+            next->prev = top;
+            top = next;
+          }
+          if (keep(below))
+          {
+            const auto& p = row1[x];
+            auto* next =
+                merger.create(Vertex(imin + x, j, VertexType::Corner, p.x, p.y, p.z != lo));
+            bottom->prev = next;
+            next->next = bottom;
+            bottom = next;
+          }
+        } while (current[i + 1] == level);
+        top->next = bottom;
+        bottom->prev = top;
+        merger.finish_strip();
+      }
+      finish_row();
+      below.swap(current);
+      current.swap(above);
+      row1.swap(row2);
+      row2.swap(row3);
+    }
+    return;
+  }
+
   std::vector<long> loop_limits;
   if (!needs_two_passes)
     loop_limits = {0, nx - 1};
