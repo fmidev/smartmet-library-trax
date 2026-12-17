@@ -79,7 +79,7 @@ void Builder::finish_isobands(const std::vector<JointPool*>& pools, bool strict)
     build_rings(shells, holes, pools, strict);
 
     Polygons polygons;
-    build_polygons(polygons, shells, holes);
+    build_polygons(polygons, std::move(shells), holes);
 
     for (auto&& poly : polygons)
       m_geom.add(std::move(poly));

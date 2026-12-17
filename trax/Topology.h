@@ -17,4 +17,7 @@ void build_rings(Polylines& shells, Holes& holes, const std::vector<JointPool*>&
 
 void build_polygons(Polygons& polygons, Polylines& shells, Holes& holes);
 
+// Callers that no longer need the shells can transfer their point buffers.
+void build_polygons(Polygons& polygons, Polylines&& shells, Holes& holes);
+
 }  // namespace Trax

@@ -8,12 +8,14 @@
 #include <boost/geometry.hpp>
 #include <fmt/format.h>
 #include <macgyver/Exception.h>
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <list>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 #if 0
@@ -55,6 +57,57 @@ using SortedPolylines = std::multimap<JoinCoordinate, Polyline>;
 using JoinCandidate = SortedPolylines::iterator;
 using JoinCandidates = std::list<JoinCandidate>;
 
+// A block covers 32 consecutive edges, including both endpoints.
+// Build the index only if a large shell needs a second point test.
+struct ShellEdgeIndex
+{
+  bool queried = false;
+  std::vector<std::pair<double, double>> bounds;
+
+  bool contains(const Polyline& ring, const Polyline& hole)
+  {
+    if (!queried)
+    {
+      queried = true;
+      return ring.contains(hole);
+    }
+    const auto& pts = ring.m_points;
+    constexpr std::size_t step = 32;
+    if (bounds.empty())
+    {
+      bounds.reserve((pts.size() + step - 2) / step);
+      for (std::size_t i = 1; i < pts.size(); i += step)
+      {
+        double lo = pts[i - 1].y, hi = lo;
+        const auto end = std::min(i + step, pts.size());
+        for (auto k = i; k < end; ++k)
+        {
+          lo = std::min(lo, pts[k].y);
+          hi = std::max(hi, pts[k].y);
+        }
+        bounds.emplace_back(lo, hi);
+      }
+    }
+    // The original ray test counts edges straddling y with a strict > comparison.
+    // The minimum is inclusive and the maximum is exclusive, even at shared endpoints.
+    const auto [x, y] = hole.inside_point();
+    bool inside = false;
+    for (std::size_t b = 0; b < bounds.size(); ++b)
+    {
+      if (y < bounds[b].first || y >= bounds[b].second)
+        continue;
+      const auto end = std::min(1 + (b + 1) * step, pts.size());
+      for (auto i = 1 + b * step; i < end; ++i)
+      {
+        const auto& a = pts[i - 1];
+        const auto& z = pts[i];
+        if ((a.y > y) != (z.y > y) && x < (a.x - z.x) * (y - z.y) / (a.y - z.y) + z.x)
+          inside = !inside;
+      }
+    }
+    return inside;
+  }
+};
 namespace
 {
 void add_exception_details(Fmi::Exception& ex,
@@ -431,7 +484,11 @@ std::list<Polygons::iterator> possible_rtree_shells(const bg_rtree& rtree, const
   return ret;
 }
 
-std::list<Polygons::iterator> possible_shells(const bg_rtree& rtree, const Polyline& hole)
+using ShellIndex = std::unordered_map<const Polyline*, ShellEdgeIndex>;
+
+std::list<Polygons::iterator> possible_shells(const bg_rtree& rtree,
+                                              const Polyline& hole,
+                                              ShellIndex& index)
 {
   auto ret = possible_rtree_shells(rtree, hole);
 
@@ -451,7 +508,8 @@ std::list<Polygons::iterator> possible_shells(const bg_rtree& rtree, const Polyl
 
   for (auto it = ret.begin(), end = ret.end(); it != end;)
   {
-    if ((*it)->contains(hole))
+    const auto& ring = (*it)->exterior();
+    if (ring.size() < 512 ? ring.contains(hole) : index[&ring].contains(ring, hole))
       ++it;
     else
       it = ret.erase(it);
@@ -578,7 +636,7 @@ void build_rings(Polylines& shells, Holes& holes, JointPool& joints, bool strict
  * grid borders.
  */
 
-void build_polygons(Polygons& polygons, Polylines& shells, Holes& holes)
+static void assemble_polygons(Polygons& polygons, Polylines& shells, Holes& holes, bool consume)
 {
   try
   {
@@ -601,7 +659,12 @@ void build_polygons(Polygons& polygons, Polylines& shells, Holes& holes)
     for (auto&& shell : shells)
     {
       if (shell.size() >= 4)  // discard too small shells
-        polygons.emplace_back(shell);
+      {
+        if (consume)
+          polygons.emplace_back(std::move(shell));
+        else
+          polygons.emplace_back(shell);
+      }
     }
 
     if (holes.empty())
@@ -612,6 +675,7 @@ void build_polygons(Polygons& polygons, Polylines& shells, Holes& holes)
     // Build an R-tree of the polygon exterior bounding boxes for speed
 
     auto rtree = build_rtree(polygons);
+    ShellIndex index;
 
     for (auto it = holes.begin(); it != holes.end();)
     {
@@ -623,7 +687,7 @@ void build_polygons(Polygons& polygons, Polylines& shells, Holes& holes)
         it = holes.erase(it);
       else
       {
-        auto candidates = possible_shells(rtree, hole);
+        auto candidates = possible_shells(rtree, hole, index);
 #if 0
         std::cout << fmt::format("\t{} candidates for hole {}\n", candidates.size(), counter++);
 #endif
@@ -635,7 +699,7 @@ void build_polygons(Polygons& polygons, Polylines& shells, Holes& holes)
 #if 0
           std::cout << fmt::format("\tInnermost polygon: {}\n", polygon->wkt());
 #endif
-          polygon->hole(hole);
+          polygon->hole(std::move(hole));
           it = holes.erase(it);
         }
       }
@@ -653,6 +717,16 @@ void build_polygons(Polygons& polygons, Polylines& shells, Holes& holes)
   {
     throw Fmi::Exception::Trace(BCP, "Failed to build polygons");
   }
+}
+
+void build_polygons(Polygons& polygons, Polylines& shells, Holes& holes)
+{
+  assemble_polygons(polygons, shells, holes, false);
+}
+
+void build_polygons(Polygons& polygons, Polylines&& shells, Holes& holes)
+{
+  assemble_polygons(polygons, shells, holes, true);
 }
 
 }  // namespace Trax

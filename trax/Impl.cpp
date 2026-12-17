@@ -500,7 +500,7 @@ void Contour::Impl::isoband(int index, const Cell& c)
   switch (m_itype)
   {
     case InterpolationType::Linear:
-      CellBuilder::isoband_linear(merger, c, range, m_subdivide);
+      CellBuilder::isoband_linear(merger, c, range, m_subdivide, m_scratch);
       break;
     case InterpolationType::Midpoint:
       CellBuilder::isoband_midpoint(merger, c, range, m_shell);

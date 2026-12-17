@@ -2780,6 +2780,12 @@ namespace CellBuilder
 void isoband_linear(JointMerger& joints, const Cell& c, const Range& range, int subdivide)
 {
   Vertices scratch;
+  isoband_linear(joints, c, range, subdivide, scratch);
+}
+
+void isoband_linear(
+    JointMerger& joints, const Cell& c, const Range& range, int subdivide, Vertices& scratch)
+{
   JointBuilder<false> b(joints, range, scratch);
   b.set_subdivide(subdivide);
   b.build_linear(c);

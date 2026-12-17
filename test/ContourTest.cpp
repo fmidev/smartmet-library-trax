@@ -28,6 +28,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 const bool WRITE_SCRIPT = false;
@@ -1143,6 +1144,47 @@ BOOST_AUTO_TEST_CASE(subdivided_bands_share_the_same_boundary)
     BOOST_CHECK_CLOSE(total_area(result[0]) + total_area(result[1]) + total_area(result[2]),
                       1.0, 1e-6);
   }
+}
+
+BOOST_AUTO_TEST_CASE(repeated_hole_tests_in_a_large_concave_shell)
+{
+  // Both shell boxes enclose all three holes. Only the outer shell contains
+  // the last one. The second test ray passes through a 32-edge block boundary.
+  Trax::Polyline inner;
+  auto add = [&](int x, int y)
+  {
+    inner.append(Trax::Vertex(x, y, Trax::VertexType::Corner, x, y, false));
+  };
+  for (int y = 0; y <= 160; ++y)
+    add(0, y);
+  for (int x = 1; x <= 80; ++x)
+    add(x, 160);
+  for (int y = 159; y >= 80; --y)
+    add(80, y);
+  for (int x = 81; x <= 160; ++x)
+    add(x, 80);
+  for (int y = 79; y >= 0; --y)
+    add(160, y);
+  for (int x = 159; x >= 0; --x)
+    add(x, 0);
+  inner.update_bbox();
+  Trax::Polylines shells{{-1, -1, -1, 161, 161, 161, 161, -1, -1, -1}, inner};
+  Trax::Holes holes{{5, 5, 7, 5, 7, 7, 5, 5},
+                    {20, 128, 22, 128, 22, 130, 20, 128},
+                    {100, 100, 102, 100, 102, 102, 100, 100}};
+  Trax::Polygons copied, moved;
+  auto other = holes;
+  Trax::build_polygons(copied, shells, holes);
+  BOOST_REQUIRE_EQUAL(shells.back().size(), inner.size());
+  Trax::build_polygons(moved, std::move(shells), other);
+  for (const auto* result : {&copied, &moved})
+  {
+    BOOST_REQUIRE_EQUAL(result->size(), 2U);
+    BOOST_CHECK_EQUAL(result->front().holes().size(), 1U);
+    BOOST_CHECK_EQUAL(result->back().holes().size(), 2U);
+  }
+  BOOST_CHECK_EQUAL(copied.front().wkt(), moved.front().wkt());
+  BOOST_CHECK_EQUAL(copied.back().wkt(), moved.back().wkt());
 }
 
 BOOST_AUTO_TEST_CASE(collapsed_holes_are_not_promoted_to_shells)
