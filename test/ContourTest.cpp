@@ -397,6 +397,64 @@ BOOST_AUTO_TEST_CASE(all_tests_auto_threads)
   Trax::Contour::set_worker_threads(0);
 }
 
+// A pole of a latlon grid in a polar map: the last row of the grid has collapsed into a point,
+// and the cells next to it are triangles. The values differ at the pole, as those of the
+// components of the wind do, and the isoband -8...-6 is a horseshoe whose ends meet at the
+// pole via different vertices: the hole between the ends touches the exterior there, and the
+// ring of the exterior must not touch itself.
+BOOST_AUTO_TEST_CASE(isobands_meeting_at_a_pole)
+{
+  BOOST_TEST_MESSAGE("+ [Trax::Contour isobands meeting at a pole]");
+
+  // Meridians from 0 to 350 every 10 degrees, the pole on the last row. A column repeating the
+  // first one at 360 would leave the isobands across it a slit there, as the columns are not
+  // joined.
+  const int nx = 36;
+  const int ny = 4;
+  Trax::TestGrid grid(nx, ny, 0.0, 0.0, 1.0, 1.0);
+  for (int j = 0; j < ny; ++j)
+    for (int i = 0; i < nx; ++i)
+    {
+      const double lon = i * 10 * M_PI / 180;
+      const double r = ny - 1 - j;
+      grid.set(i, j, r * std::sin(lon), -r * std::cos(lon));
+      grid.set(i, j, static_cast<float>(10 * std::sin(lon) + r));
+    }
+
+  Trax::IsobandLimits limits;
+  for (int lo = -10; lo < 14; lo += 2)
+    limits.add(lo, lo + 2);
+
+  // Several threads contour bands of rows and join them, the pole being in the last band
+  Trax::Contour::set_worker_threads(4);
+
+  for (int threads : {1, 4})
+  {
+    Trax::Contour contourer;
+    contourer.threads(threads);
+    auto result = contourer.isobands(grid, limits);
+    BOOST_REQUIRE_EQUAL(result.size(), limits.size());
+
+    // The isobands must be valid and cover the polygon of the grid exactly once
+    const auto factory = geos::geom::GeometryFactory::create();
+    double area = 0;
+    for (auto i = 0UL; i < result.size(); i++)
+    {
+      auto msg = validate(result[i]);
+      BOOST_CHECK_MESSAGE(msg.empty(),
+                          fmt::format("Isoband {}...{} with {} threads is not valid: {}",
+                                      limits[i].lo(),
+                                      limits[i].hi(),
+                                      threads,
+                                      msg));
+      area += Trax::to_geos_geom(result[i], factory)->getArea();
+    }
+    BOOST_CHECK_CLOSE(area, 0.5 * 35 * 9 * std::sin(10 * M_PI / 180), 1e-6);
+  }
+
+  Trax::Contour::set_worker_threads(0);
+}
+
 // Radar-style test: a single peak of 10 surrounded by zeros. Linear interpolation
 // lets the high value dominate (intersections land near the zero corners), while
 // logarithmic interpolation pulls intersections towards the peak, shrinking the

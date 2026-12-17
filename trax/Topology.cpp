@@ -87,6 +87,14 @@ inline bool has_duplicates(Joint* j)
   return (j->alt != nullptr);
 }
 
+inline bool is_pinch(const Vertex& vertex, const Pinches& pinches)
+{
+  for (const auto& pinch : pinches)
+    if (vertex.x == pinch.x && vertex.y == pinch.y)
+      return true;
+  return false;
+}
+
 // Find unused joints with the same vertex (including the joint itself)
 Duplicates get_duplicates(Joint* j)
 {
@@ -231,7 +239,10 @@ bool finish_right_turning_sequence(Polylines& polylines, Polyline& polyline)
   return false;
 }
 
-Polylines extract_right_turning_sequence(Joint* joint, bool strict, bool verbose)
+Polylines extract_right_turning_sequence(Joint* joint,
+                                         bool strict,
+                                         bool verbose,
+                                         const Pinches& pinches)
 {
   Polylines polylines;  // polylines extracted by taking right turns split at double joints
   Polyline polyline;    // grow a polyline until a double joint is encountered
@@ -283,6 +294,17 @@ Polylines extract_right_turning_sequence(Joint* joint, bool strict, bool verbose
               .addParameter("Type", to_string(vertex.type));
         }
         joint->used = true;
+
+        // Split the polyline also where the ring passes through a pinch. The ring may pass
+        // through it several times via different vertices, and the holes touching the
+        // exterior there are then separated like those touching it at a vertex with
+        // alternative paths.
+        if (polyline.size() > 1 && is_pinch(vertex, pinches))
+        {
+          polylines.emplace_back(std::move(polyline));
+          polyline = Polyline{vertex.x, vertex.y};
+        }
+
         joint = joint->next;
       }
       else
@@ -472,9 +494,14 @@ Polygons::iterator innermost_polygon(const std::list<Polygons::iterator>& polygo
 
 // Trace a ring starting from the joint turning right, then separate the holes touching the
 // shell by turning left
-void trace_ring(Joint* joint, Polylines& shells, Holes& holes, bool strict, bool verbose)
+void trace_ring(Joint* joint,
+                Polylines& shells,
+                Holes& holes,
+                bool strict,
+                bool verbose,
+                const Pinches& pinches)
 {
-  auto polylines = extract_right_turning_sequence(joint, strict, verbose);
+  auto polylines = extract_right_turning_sequence(joint, strict, verbose, pinches);
 
   if (!polylines.empty())  // the sequence may have been discarded due to a problem
     extract_left_turning_sequence(polylines, shells, holes);  // separate holes touching shell
@@ -510,7 +537,11 @@ void add_ring_details(Fmi::Exception& ex,
  * output is polygons and holes which were not in contact with any exterior.
  */
 
-void build_rings(Polylines& shells, Holes& holes, const std::vector<JointPool*>& pools, bool strict)
+void build_rings(Polylines& shells,
+                 Holes& holes,
+                 const std::vector<JointPool*>& pools,
+                 bool strict,
+                 const Pinches& pinches)
 {
   std::size_t total = 0;
   for (auto* pool : pools)
@@ -521,6 +552,11 @@ void build_rings(Polylines& shells, Holes& holes, const std::vector<JointPool*>&
     // Some joints are bad first candidates since we cannot decide which path turns most to the left
     // if there is no prior point.
     std::list<Joint*> skipped_joints;
+
+    // A ring is closed when it returns to the coordinates where it started. A ring started at a
+    // pinch would be closed when it returns to the pinch via another vertex, hence the joints at
+    // pinches are used as seeds only when nothing else remains.
+    std::list<Joint*> pinch_joints;
 
     // Scan candidate seed joints across all band pools, in band order. extract_*_turning_sequence
     // follows next/prev/alt pointers which may cross pool boundaries (stitched by join_boundary);
@@ -536,17 +572,24 @@ void build_rings(Polylines& shells, Holes& holes, const std::vector<JointPool*>&
         // to the right. On the other hand, if the first vertex has duplicates, we are free to
         // choose any continuation we want, no need to select the rightmost turn.
 
-        if (has_duplicates(joint->next))
+        if (is_pinch(joint->vertex, pinches))
+          pinch_joints.push_back(joint);
+        else if (has_duplicates(joint->next))
           skipped_joints.push_back(joint);
         else
-          trace_ring(joint, shells, holes, strict, verbose);
+          trace_ring(joint, shells, holes, strict, verbose, pinches);
       }
 
     // Make sure skipped joints were processed
     for (auto* joint : skipped_joints)
     {
       if (!joint->used)
-        trace_ring(joint, shells, holes, strict, verbose);
+        trace_ring(joint, shells, holes, strict, verbose, pinches);
+    }
+    for (auto* joint : pinch_joints)
+    {
+      if (!joint->used)
+        trace_ring(joint, shells, holes, strict, verbose, pinches);
     }
   }
   catch (...)

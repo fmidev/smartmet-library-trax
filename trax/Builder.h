@@ -2,6 +2,7 @@
 
 #include "GeometryCollection.h"
 #include "JointMerger.h"
+#include "Topology.h"
 #include <cstddef>
 #include <vector>
 
@@ -30,12 +31,15 @@ class Builder
   // Finalize (partial) results
   void finish_row();
   void finish_isolines(bool strict);
-  void finish_isobands(bool strict);
+  void finish_isobands(bool strict, const Pinches& pinches = {});
 
   // Finalize across several band pools (the rings span all of them); the result is
   // accumulated into this builder's geometry. The single-pool variants delegate here.
+  // The rings of isobands are split at the pinches of the grid.
   void finish_isolines(const std::vector<JointPool*>& pools, bool strict);
-  void finish_isobands(const std::vector<JointPool*>& pools, bool strict);
+  void finish_isobands(const std::vector<JointPool*>& pools,
+                       bool strict,
+                       const Pinches& pinches = {});
 
   JointMerger& merger() { return m_merger; }
 

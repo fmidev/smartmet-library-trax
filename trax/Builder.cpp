@@ -70,13 +70,15 @@ void Builder::finish_isolines(bool strict)
   finish_isolines(std::vector<JointPool*>{&m_merger.pool()}, strict);
 }
 
-void Builder::finish_isobands(const std::vector<JointPool*>& pools, bool strict)
+void Builder::finish_isobands(const std::vector<JointPool*>& pools,
+                              bool strict,
+                              const Pinches& pinches)
 {
   try
   {
     Polylines shells;
     Holes holes;
-    build_rings(shells, holes, pools, strict);
+    build_rings(shells, holes, pools, strict, pinches);
 
     Polygons polygons;
     build_polygons(polygons, shells, holes);
@@ -90,9 +92,9 @@ void Builder::finish_isobands(const std::vector<JointPool*>& pools, bool strict)
   }
 }
 
-void Builder::finish_isobands(bool strict)
+void Builder::finish_isobands(bool strict, const Pinches& pinches)
 {
-  finish_isobands(std::vector<JointPool*>{&m_merger.pool()}, strict);
+  finish_isobands(std::vector<JointPool*>{&m_merger.pool()}, strict, pinches);
 }
 
 void Builder::finish_row()

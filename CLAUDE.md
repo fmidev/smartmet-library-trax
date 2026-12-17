@@ -68,7 +68,7 @@ The pipeline flows: **Grid** -> **CellBuilder** -> **JointMerger** -> **Topology
 
 2. **Joint merging** (`JointMerger` / `JointPool`): Vertices from adjacent cells are connected into linked chains via `Joint` nodes (prev/next/alt pointers). `JointPool` is a custom arena allocator with geometrically-growing blocks (starting at 16K joints, up to 27 doublings) that avoids per-vertex heap allocation while keeping all pointers stable. `JointMerger` merges joints row-by-row then cell-by-cell, connecting matching vertices across shared cell edges.
 
-3. **Topology building** (`Topology.h`): `build_rings()` assembles connected joints into closed rings (`Polyline`), then `build_polygons()` classifies them as shells or holes and groups into `Polygon` objects based on containment.
+3. **Topology building** (`Topology.h`): `build_rings()` assembles connected joints into closed rings (`Polyline`), then `build_polygons()` classifies them as shells or holes and groups into `Polygon` objects based on containment. The rings of isobands are also split at the "pinches" which `Impl::isobands()` finds, the points of grid rows collapsed into a point such as a pole in a polar map, so that holes touching the exterior there are separated.
 
 4. **Output**: `GeometryCollection` holds the resulting polygons (isobands) or polylines (isolines) and provides WKT/WKB serialization.
 

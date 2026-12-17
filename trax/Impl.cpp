@@ -283,6 +283,9 @@ void Contour::Impl::init(const IsobandLimits& limits, std::size_t width, std::si
   m_isoline_values = IsolineValues();
   m_isoband_limits.sort(m_closed_range);
 
+  // The pinches of the grid of a previous call do not apply either
+  m_pinches.clear();
+
   if (!m_isoband_limits.valid())
     throw Fmi::Exception(BCP, "Isoband limits not valid")
         .addParameter("Limits", m_isoband_limits.dump());
@@ -331,7 +334,7 @@ void Contour::Impl::finish_isobands()
   {
     try
     {
-      m_builders[i].finish_isobands(m_strict);
+      m_builders[i].finish_isobands(m_strict, m_pinches);
     }
     catch (...)
     {
@@ -689,7 +692,7 @@ GeometryCollections Contour::Impl::isobands_parallel(const Grid& grid,
 
           try
           {
-            bands[0]->m_builders[L].finish_isobands(pools, m_strict);
+            bands[0]->m_builders[L].finish_isobands(pools, m_strict, m_pinches);
           }
           catch (...)
           {
@@ -704,6 +707,36 @@ GeometryCollections Contour::Impl::isobands_parallel(const Grid& grid,
   run_bands(finalize_tasks);
   return final_result;
 }
+
+namespace
+{
+// Points at which a row of the grid has collapsed, such as the poles of a latlon grid in a
+// polar map. The cells next to them are triangles, and the ring of an isoband may pass through
+// such a point several times via different vertices. The outermost rows and columns may be
+// padding outside the data, as in the grids of the contour engine, hence all the rows are
+// checked, and only the columns between the outermost ones are compared. A row which has not
+// collapsed differs at once.
+Pinches find_pinches(const Grid& grid, long imin, long jmin, long imax, long jmax)
+{
+  Pinches pinches;
+  if (imax < imin + 2)
+    return pinches;
+
+  for (auto j = jmin; j <= jmax + 1; j++)
+  {
+    const auto x = grid.x(imin + 1, j);
+    const auto y = grid.y(imin + 1, j);
+    if (std::isnan(x) || std::isnan(y))
+      continue;
+    bool collapsed = true;
+    for (auto i = imin + 2; collapsed && i <= imax; i++)
+      collapsed = (grid.x(i, j) == x && grid.y(i, j) == y);
+    if (collapsed)
+      pinches.push_back(Pinch{x, y});
+  }
+  return pinches;
+}
+}  // namespace
 
 // Contour full grid
 GeometryCollections Contour::Impl::isobands(const Grid& grid, const IsobandLimits& limits)
@@ -731,6 +764,7 @@ GeometryCollections Contour::Impl::isobands(const Grid& grid, const IsobandLimit
   try
   {
     init(limits, nx, ny);
+    m_pinches = find_pinches(grid, imin, jmin, imax, jmax);
 
     auto res = (m_threads == 1) ? isobands_impl(grid, bbox, nx, ny)
                                  : isobands_parallel(grid, bbox, nx, ny);
