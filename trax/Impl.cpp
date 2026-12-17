@@ -680,6 +680,17 @@ void Contour::Impl::contour_rows(const Grid& grid,
       for (auto i = loop_limits[k]; i < loop_limits[k + 1]; i++)
         if (grid.valid(imin + i, j))
         {
+          // Nearby cells often stay between the same two sorted levels.
+          // Strict comparisons leave exact hits and NaNs to the normal path.
+          if (!isobands && !m_contour_missing && m_min_index > 0)
+          {
+            const float lo = m_isoline_values[m_min_index - 1];
+            const float hi = m_isoline_values[m_min_index];
+            auto inside = [lo, hi](float z) { return z > lo && z < hi; };
+            if (inside(row1[i].z) && inside(row2[i].z) && inside(row1[i + 1].z) &&
+                inside(row2[i + 1].z))
+              continue;
+          }
           Cell cell(row1[i], row2[i], row2[i + 1], row1[i + 1], imin + i + ishift, j);
           if (isobands)
             isoband(cell);
