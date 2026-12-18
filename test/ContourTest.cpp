@@ -1446,3 +1446,36 @@ BOOST_AUTO_TEST_CASE(isoline_skips_inactive_runs_but_checks_crossings)
   const auto expected = reference.isolines(grid, single);
   BOOST_CHECK_EQUAL(lines[1].wkt(), expected[0].wkt());
 }
+
+BOOST_AUTO_TEST_CASE(logarithmic_subdivision_at_shared_upper_corner)
+{
+  // Three cells meet at the maximum. The missing left point and masked
+  // upper-right cell leave two polygons touching only at the peak.
+  Trax::TestGrid grid(3, 3, 0, 0, 2, 2);
+  const float values[] = {0.5F, 0.5F, -0.5F, NAN, 5, 0.5F, 0.5F, 0.5F, 0.5F};
+  for (int i = 0; i < 9; ++i)
+    grid.set(i % 3, i / 3, values[i]);
+  grid.set(2, 2, NAN, NAN);
+
+  auto contour = [&](float hi, int subdivisions)
+  {
+    Trax::IsobandLimits limits;
+    limits.add(4, hi);
+    Trax::Contour c;
+    c.interpolation(Trax::InterpolationType::Logarithmic);
+    c.subdivide(subdivisions);
+    c.strict(true);
+    const auto result = c.isobands(grid, limits);
+    BOOST_REQUIRE_EQUAL(result.size(), 1U);
+    BOOST_CHECK_EQUAL(result.front().polygons().size(), 2U);
+    BOOST_CHECK(validate(result.front()).empty());
+    return result.front().wkt();
+  };
+  // Raising the upper bound above the isolated peak cannot change the
+  // polygon boundary. In particular there is no upper arc to subdivide.
+  for (int n : {5, 2, 10})
+  {
+    const auto expected = contour(6, n);
+    BOOST_CHECK_EQUAL(contour(5, n), expected);
+  }
+}

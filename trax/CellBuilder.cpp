@@ -359,11 +359,15 @@ void JointBuilder<Logarithmic>::densify(const Cell& c, Edge ea, Edge eb, float l
   double zc = NAN;
   if constexpr (Logarithmic)
   {
-    z1 = get_lz(c.p1);
-    z2 = get_lz(c.p2);
-    z3 = get_lz(c.p3);
-    z4 = get_lz(c.p4);
     zc = std::log1p(static_cast<double>(limit));
+    // intersect() snaps exact hits to the corner. Use the same value here:
+    // get_lz caches log1p(float), which can differ from log1p(double) and
+    // turn a single corner into a short arc with two coincident endpoints.
+    auto corner = [&](const GridPoint& p) { return p.z == limit ? zc : get_lz(p); };
+    z1 = corner(c.p1);
+    z2 = corner(c.p2);
+    z3 = corner(c.p3);
+    z4 = corner(c.p4);
   }
   else
   {
