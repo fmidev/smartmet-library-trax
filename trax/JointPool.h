@@ -86,6 +86,19 @@ class JointPool
     return joint;
   }
 
+  // Most cell rings fit in one block. Initialize both links and the
+  // vertex type together, with one capacity check for the entire run.
+  // Never skip the tail of a block: iterators and row IDs assume dense storage.
+  Joint* reserve_run(std::size_t count)
+  {
+    if (count > m_capacity - m_size)
+      return nullptr;
+    auto* first = m_buffer[m_block] + m_next;
+    m_next += count;
+    m_size += count;
+    return first;
+  }
+
   Joint* create_slow(const Vertex& vertex);
   void alloc_slow(std::size_t next_size);
 

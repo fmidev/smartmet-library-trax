@@ -782,7 +782,7 @@ void Contour::Impl::contour_rows(const Grid& grid,
               auto* next =
                   merger.create(Vertex(column + x, j + 1, VertexType::Corner, p.x, p.y, p.z != lo));
               top->next = next;
-              next->prev = top;
+              next->set_prev(top);
               top = next;
             }
             if (keep(below))
@@ -790,14 +790,14 @@ void Contour::Impl::contour_rows(const Grid& grid,
               const auto& p = row1[x];
               auto* next =
                   merger.create(Vertex(column + x, j, VertexType::Corner, p.x, p.y, p.z != lo));
-              bottom->prev = next;
+              bottom->set_prev(next);
               next->next = bottom;
               bottom = next;
             }
           } while (current[i + 1] == level);
           top->next = bottom;
-          bottom->prev = top;
-          merger.finish_strip(bottom->vertex.column);
+          bottom->set_prev(top);
+          merger.finish_strip(bottom->column);
         }
       };
       if (needs_two_passes)

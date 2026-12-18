@@ -1235,13 +1235,14 @@ BOOST_AUTO_TEST_CASE(exhausted_junction_cannot_close_a_ring)
     a->next = b;
     b->next = c;
     c->next = a;
-    a->prev = c;
-    b->prev = a;
-    c->prev = b;
-    alt->prev = alt->next = alt;
-    c->alt = alt;
-    alt->alt = c;
-    c->used = alt->used = true;
+    a->set_prev(c);
+    b->set_prev(a);
+    c->set_prev(b);
+    alt->set_prev(alt->next = alt);
+    c->set_alt(alt);
+    alt->set_alt(c);
+    c->mark_used();
+    alt->mark_used();
     Trax::Polylines shells;
     Trax::Holes holes;
     if (strict)

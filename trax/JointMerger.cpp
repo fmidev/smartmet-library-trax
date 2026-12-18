@@ -13,7 +13,7 @@ namespace Trax
 namespace
 {
 // Find match for joint from the end of the current row
-Joint* find_match(const Vertex& vertex,
+Joint* find_match(const Joint& vertex,
                   const JointPool::iterator& begin,
                   const JointPool::iterator& end)
 {
@@ -24,14 +24,14 @@ Joint* find_match(const Vertex& vertex,
     --it;
     auto* j = *it;
 
-    if (j->vertex == vertex && !j->used)
+    if (j->matches(vertex) && !j->used())
       return j;
   }
   return nullptr;
 }
 
 // Find match for joint from the previous row near hinted position in range
-JointPool::iterator find_match(const Vertex& vertex,
+JointPool::iterator find_match(const Joint& vertex,
                                const JointPool::iterator& hint,
                                const JointPool::iterator& begin,
                                const JointPool::iterator& end)
@@ -40,9 +40,9 @@ JointPool::iterator find_match(const Vertex& vertex,
   for (auto it = hint; it != end; ++it)
   {
     auto* j = *it;
-    if (j->vertex == vertex && !j->used)
+    if (j->matches(vertex) && !j->used())
       return it;
-    if (j->vertex.column > vertex.column + 1)
+    if (j->column > vertex.column + 1)
       break;
   }
 
@@ -51,11 +51,11 @@ JointPool::iterator find_match(const Vertex& vertex,
   {
     --it;
     auto* j = *it;
-    if (j->vertex == vertex && !j->used)
+    if (j->matches(vertex) && !j->used())
       return it;
     // Subdivision samples have sentinel columns, outside the sorted grid.
     // They cannot bound the search for a matching edge in this cell.
-    if (!is_interior(j->vertex.type) && j->vertex.column + 1 < vertex.column)
+    if (!is_interior(j->type()) && j->column + 1 < vertex.column)
       break;
   }
 
@@ -64,24 +64,24 @@ JointPool::iterator find_match(const Vertex& vertex,
 
 void remove_alt(Joint* joint)
 {
-  if (joint->alt == nullptr)
+  if (joint->alt() == nullptr)
     return;
 
   // Find element pointing to joint
 
   auto* j = joint;
-  while (j->alt != joint)
+  while (j->alt() != joint)
   {
-    j = j->alt;
+    j = j->alt();
   }
 
   // Remove joint from the middle
-  j->alt = joint->alt;
-  joint->alt = nullptr;
+  j->set_alt(joint->alt());
+  joint->set_alt(nullptr);
 
   // Check if we're down to one last joint
-  if (j->alt == j)
-    j->alt = nullptr;  // no alternatives left
+  if (j->alt() == j)
+    j->set_alt(nullptr);  // no alternatives left
 }
 
 // See if two joints belong to the same path of alternatives. This is true
@@ -89,9 +89,9 @@ void remove_alt(Joint* joint)
 bool is_alt_merged(const Joint* match, Joint* joint)
 {
   auto* j = joint;
-  while (j->alt != match)  // terminate search if the match is found
+  while (j->alt() != match)  // terminate search if the match is found
   {
-    j = j->alt;
+    j = j->alt();
     if (j == joint)  // terminate search when the ring has been traversed
       return false;
   }
@@ -101,20 +101,20 @@ bool is_alt_merged(const Joint* match, Joint* joint)
 // Find an edge to cancel if any
 Joint* find_cancellation(Joint* joint, Joint* match)
 {
-  const auto& vertex = joint->next->vertex;
+  const auto& vertex = *joint->next;
 
   // Quick handling of an immediate match
-  if (vertex == match->prev->vertex)
+  if (vertex.matches(*match->prev()))
     return match;
 
   // Search other alternates if there are any
-  if (match->alt == nullptr)
+  if (match->alt() == nullptr)
     return nullptr;
 
   // search circular ring for alternative whose prev vertex matches the next vertex for joint
   auto* j = match;
-  while ((j = j->alt) != match)
-    if (vertex == j->prev->vertex)
+  while ((j = j->alt()) != match)
+    if (vertex.matches(*j->prev()))
       return j;
 
   return nullptr;
@@ -125,28 +125,30 @@ void add_alt(Joint* match, Joint* joint)
 {
   // std::cout << "\tadd alt match=" << match << " joint=" << joint << "\n";
   // Add alternative path for match
-  if (match->alt == nullptr && joint->alt == nullptr)
+  if (match->alt() == nullptr && joint->alt() == nullptr)
   {
     // std::cout << "Alt 1\n";
-    joint->alt = match;  // start new chain
-    match->alt = joint;
+    joint->set_alt(match);  // start new chain
+    match->set_alt(joint);
   }
-  else if (match->alt == nullptr)
+  else if (match->alt() == nullptr)
   {
     // std::cout << "Alt 2\n";
-    match->alt = joint->alt;  // insert match to chain joint is in
-    joint->alt = match;
+    match->set_alt(joint->alt());  // insert match to chain joint is in
+    joint->set_alt(match);
   }
-  else if (joint->alt == nullptr)
+  else if (joint->alt() == nullptr)
   {
     // std::cout << "Alt 3\n";
-    joint->alt = match->alt;  // insert joint to chain match is in
-    match->alt = joint;
+    joint->set_alt(match->alt());  // insert joint to chain match is in
+    match->set_alt(joint);
   }
   else if (!is_alt_merged(match, joint))
   {
     // std::cout << "Alt 4\n";
-    std::swap(joint->alt, match->alt);
+    auto* tmp = joint->alt();
+    joint->set_alt(match->alt());
+    match->set_alt(tmp);
   }
   else
   {
@@ -158,15 +160,15 @@ void cancel_edge(Joint* joint, Joint* j)
 {
   // std::cout << "\t\tcanceling\n";
   // Cancel the edge
-  auto* prev1 = joint->prev;
+  auto* prev1 = joint->prev();
   auto* next1 = joint->next;
-  auto* prev2 = j->prev;
+  auto* prev2 = j->prev();
   prev1->next = j;
   prev2->next = next1->next;
-  next1->next->prev = j->prev;  // note the order of these 2 rows
-  j->prev = joint->prev;
-  next1->used = true;
-  joint->used = true;
+  next1->next->set_prev(j->prev());  // note the order of these 2 rows
+  j->set_prev(joint->prev());
+  next1->mark_used();
+  joint->mark_used();
 
   // Update chain of alternatives to skip deleted joints
   // std::cout << "Removing alt from " << joint << "\n";
@@ -245,13 +247,13 @@ void JointMerger::merge_cell(const Vertices& vertices)
   for (auto it = m_last_cell_start, end = m_last_cell_end; it != end; ++it)
   {
     auto* j = *it;
-    if (j->vertex == vertices[0])
+    if (j->matches(vertices[0]))
     {
       j1 = j;
       if (j2 && j2->next == j1)
         break;
     }
-    else if (j->vertex == vertices[1])
+    else if (j->matches(vertices[1]))
     {
       j2 = j;
       if (j1 && j2->next == j1)
@@ -274,49 +276,59 @@ void JointMerger::merge_cell(const Vertices& vertices)
   // If the scan found accidental matches (degenerate polar coordinates), fall
   // through to the safer indirect merge instead.
 
-  if (j1 != nullptr && j2 != nullptr && j2->next == j1)
+  const bool splice = j1 && j2 && j2->next == j1;
+  const std::size_t offset = splice ? 2 : 0;
+  const auto count = vertices.size() - offset;
+  if (auto* first = m_pool.reserve_run(count))
   {
-#if 0
-    std::cout << "\tDirect merge: j1=" << j1 << " j2=" << j2 << "\n";
-#endif
-
-    // Merge directly by cancelling the common edge between j1 and j2
-
-    Joint* prev_joint = j2;
-    for (auto i = 2UL; i < vertices.size(); i++)
+    auto* last = first + count - 1;
+    auto link = [&](std::size_t n) {
+      auto* back = splice ? j2 : last;
+      for (std::size_t i = 0; i + 1 < n; ++i)
+      {
+        auto* joint = first + i;
+        new (joint) Joint(vertices[offset + i], back, joint + 1);
+        back = joint;
+      }
+      new (last) Joint(vertices[offset + n - 1], back, splice ? j1 : first);
+    };
+    switch (count)
     {
-      auto* j = m_pool.create_impl(vertices[i]);
-      prev_joint->next = j;
-      j->prev = prev_joint;
-      prev_joint = j;
+      case 1: link(1); break;
+      case 2: link(2); break;
+      case 3: link(3); break;
+      case 4: link(4); break;
+      default: link(count); break;
     }
-    prev_joint->next = j1;
-    j1->prev = prev_joint;
-
-    m_cell_merge_end = m_pool.end();
+    if (splice)
+    {
+      j2->next = first;
+      j1->set_prev(last);
+    }
   }
   else
   {
-#if 0
-    std::cout << "\tIndirect merge\n";
-#endif
-    // Create all vertices and link them. Mark one as a duplicate if there was a match
-    Joint* first_joint = m_pool.create_impl(vertices[0]);
-    Joint* prev_joint = first_joint;
-
-    for (auto i = 1UL; i < vertices.size(); i++)
+    // First allocation or a ring spanning two blocks.
+    first = m_pool.create_impl(vertices[offset]);
+    auto* last = first;
+    for (auto i = offset + 1; i < vertices.size(); ++i)
     {
-      auto* j = m_pool.create_impl(vertices[i]);
-      prev_joint->next = j;  // link consecutive vertices
-      j->prev = prev_joint;
-      prev_joint = j;
+      auto* joint = m_pool.create_impl(vertices[i]);
+      last->next = joint;
+      joint->set_prev(last);
+      last = joint;
     }
-    prev_joint->next = first_joint;  // wrap around
-    first_joint->prev = prev_joint;
-
-    // Unoptimized slow merge code
-    merge_cell();
+    auto* back = splice ? j2 : last;
+    auto* forward = splice ? j1 : first;
+    back->next = first;
+    first->set_prev(back);
+    last->next = forward;
+    forward->set_prev(last);
   }
+  if (splice || m_last_cell_start == m_cell_merge_end)
+    m_cell_merge_end = m_pool.end();
+  else
+    merge_cell();
 }
 
 // Merge elements to earlier ones on the same row. New vertices may only
@@ -333,11 +345,13 @@ void JointMerger::merge_cell()
     for (auto it = m_cell_merge_end, end = m_pool.end(); it != end; ++it)
     {
       auto* joint = *it;
-      const auto& vertex = joint->vertex;
+      const auto& vertex = *joint;
 
       // Only corners and verticals at the left edge can merge.
       // Interior densification samples never participate in cross-cell merging.
-      if (!joint->used && !is_horizontal(vertex.type) && !is_interior(vertex.type))
+      const auto type = vertex.type();
+      if (!joint->used() && type != VertexType::Horizontal_lo &&
+          type != VertexType::Horizontal_hi && type != VertexType::Interior)
       {
 #if 0
         std::cout << fmt::format("\tSearching for {},{} from range {}..{}\n",
@@ -363,19 +377,6 @@ void JointMerger::merge_cell()
 
 #if 0
   std::cout << "Joints now:\n" << to_string(m_pool) << "\n";
-#endif
-}
-
-void JointMerger::finish_cell()
-{
-  // Update range for last cell on this row
-  m_last_cell_start = m_last_cell_end;
-  m_last_cell_end = m_pool.end();
-  m_cell_merge_end = m_last_cell_end;
-#if 0
-  std::cout << "Cell finished:\n"
-            << "\tlast_cell_start = " << *m_last_cell_start << "\n"
-            << "\tlast_cell_end = " << *m_last_cell_end << "\n\n";
 #endif
 }
 
@@ -431,10 +432,10 @@ void JointMerger::merge_row()
   for (auto it = m_row_end; it != end; ++it)
   {
     auto* joint = *it;
-    const auto& vertex = joint->vertex;
+    const auto& vertex = *joint;
     new_maxrow = std::max(new_maxrow, vertex.row);
-    const auto type = vertex.type;
-    if (joint->used || type == VertexType::Vertical_lo || type == VertexType::Vertical_hi ||
+    const auto type = vertex.type();
+    if (joint->used() || type == VertexType::Vertical_lo || type == VertexType::Vertical_hi ||
         type == VertexType::Interior)
       continue;
 
@@ -462,7 +463,7 @@ void JointMerger::merge_row()
         auto match = m_row_start;
         match.pos = id - match.block_size;
         auto* candidate = *match;
-        if (candidate->vertex == vertex && !candidate->used)
+        if (candidate->matches(vertex) && !candidate->used())
         {
           merge_joint(joint, candidate);
           hint = match;
@@ -527,14 +528,14 @@ void join_boundary(JointMerger& lower, JointMerger& upper)
   for (auto it = upper_bottom.first; it != upper_bottom.second; ++it)
   {
     auto* joint = *it;
-    const auto& vertex = joint->vertex;
+    const auto& vertex = *joint;
 
     // Same gate as merge_row, minus the explicit row check. The only data-row shared between
     // lower's top row and upper's bottom row is the boundary row itself, and find_match
     // compares the full vertex (column,row,type) -- so only genuine boundary duplicates can
     // match. Vertices internal to a band were already marked used by its own merge_row, and
     // vertical / densification vertices never lie on a horizontal boundary.
-    if (!joint->used && !is_vertical(vertex.type) && !is_interior(vertex.type))
+    if (!joint->used() && !is_vertical(vertex.type()) && !is_interior(vertex.type()))
     {
       auto match_iter = find_match(vertex, hint, begin, end);
       if (match_iter != end)

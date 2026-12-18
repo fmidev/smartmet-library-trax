@@ -59,7 +59,12 @@ class JointMerger
   // Merge a closed ring from a grid cell
   void merge_cell(const Vertices& vertices);
 
-  void finish_cell();
+  void finish_cell()
+  {
+    m_last_cell_start = m_last_cell_end;
+    m_last_cell_end = m_pool.end();
+    m_cell_merge_end = m_last_cell_end;
+  }
 
   // Only the two rightmost corners can match the next cell on this row.
   void finish_strip(std::int32_t right)

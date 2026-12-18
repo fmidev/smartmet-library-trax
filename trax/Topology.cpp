@@ -152,20 +152,20 @@ double turn_angle(double angle1, double angle2)
 
 inline bool has_duplicates(Joint* j)
 {
-  return (j->alt != nullptr);
+  return (j->alt() != nullptr);
 }
 
 // Find unused joints with the same vertex (including the joint itself)
 Duplicates get_duplicates(Joint* j)
 {
   Duplicates ret;
-  if (!j->used)
+  if (!j->used())
     ret.push_back(j);
 
   auto* i = j;
-  while ((i = i->alt) != j)  // push until reached j again
+  while ((i = i->alt()) != j)  // push until reached j again
   {
-    if (!i->used)
+    if (!i->used())
       ret.push_back(i);
   }
 
@@ -241,7 +241,7 @@ JoinCandidate select_turn(const Polyline& polyline, JoinCandidates& candidates, 
   return best_candidate;
 }
 
-Joint* select_right_turn(const Vertex& vertex,
+Joint* select_right_turn(const Joint& vertex,
                          const Polylines& polylines,
                          const Duplicates& duplicates)
 {
@@ -265,9 +265,9 @@ Joint* select_right_turn(const Vertex& vertex,
 
   for (auto* j : duplicates)
   {
-    if (!j->used)  // Ignore used joints, we only needed them for the num_joints test
+    if (!j->used())  // Ignore used joints, we only needed them for the num_joints test
     {
-      const auto& next_vertex = j->next->vertex;
+      const auto& next_vertex = *j->next;
       const auto angle2 = atan2(next_vertex.y - vertex.y, next_vertex.x - vertex.x) * radian;
       const auto turn = turn_angle(angle1, angle2);
       if (turn > best_turn)
@@ -312,13 +312,13 @@ Polylines extract_right_turning_sequence(Joint* joint, bool strict, bool verbose
 
     while (true)
     {
-      const auto& vertex = joint->vertex;
+      const auto& vertex = *joint;
 
 #if 0
       std::cout << fmt::format("\t{},{}\n", vertex.x, vertex.y);
 #endif
 
-      PolylineBuilder::append(polyline, vertex);
+      PolylineBuilder::append(polyline, vertex.x, vertex.y, vertex.ghost());
 
       // Stop when exterior (and holes attached to it) becomes closed
       if (finish_right_turning_sequence(polylines, polyline))
@@ -330,10 +330,16 @@ Polylines extract_right_turning_sequence(Joint* joint, bool strict, bool verbose
       // care about possible duplicates, since we can choose any continuation since
       // there is no need to take the rightmost turn.
 
+      if (joint->simple_continuation())
+      {
+        joint->mark_used();
+        joint = joint->next;
+        continue;
+      }
       if (!has_duplicates(joint) || polyline.size() == 1)
       {
         // Trivial case of only one possible continuation
-        if (joint->used)
+        if (joint->used())
         {
           if (polyline.size() == 1)  // collapsed to a corner point, just discard it
             return polylines;
@@ -349,9 +355,9 @@ Polylines extract_right_turning_sequence(Joint* joint, bool strict, bool verbose
                                fmt::format("Only joint already used at {},{}", vertex.x, vertex.y))
               .addParameter("Column", fmt::format("{}", vertex.column))
               .addParameter("Row", fmt::format("{}", vertex.row))
-              .addParameter("Type", to_string(vertex.type));
+              .addParameter("Type", to_string(vertex.type()));
         }
-        joint->used = true;
+        joint->mark_used();
         joint = joint->next;
       }
       else
@@ -375,7 +381,7 @@ Polylines extract_right_turning_sequence(Joint* joint, bool strict, bool verbose
         if (duplicates.empty() && !strict)
           return {};
         auto* best = select_right_turn(vertex, polylines, duplicates);
-        best->used = true;
+        best->mark_used();
         joint = best->next;
       }
     }
@@ -635,7 +641,7 @@ void build_rings(Polylines& shells, Holes& holes, const std::vector<JointPool*>&
       for (auto* joint : *pool)
       {
         // Skip fully used joints
-        if (joint->used)
+        if (joint->used())
           continue;
 
         // If the next vertex has duplicates, we cannot calculate the angle from which to turn most
@@ -651,7 +657,7 @@ void build_rings(Polylines& shells, Holes& holes, const std::vector<JointPool*>&
     // Make sure skipped joints were processed
     for (auto* joint : skipped_joints)
     {
-      if (!joint->used)
+      if (!joint->used())
         trace_ring(joint, shells, holes, strict, verbose);
     }
   }

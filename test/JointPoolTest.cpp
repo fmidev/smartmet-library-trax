@@ -38,7 +38,7 @@ BOOST_AUTO_TEST_CASE(create)
   for (auto it = pool.begin(), end = pool.end(); it != end; ++it, i++)
   {
     auto* j = *it;
-    auto& vertex = j->vertex;
+    auto& vertex = *j;
     BOOST_CHECK_EQUAL(vertex.column, i);
   }
 }
@@ -69,7 +69,7 @@ BOOST_AUTO_TEST_CASE(shared_edge_after_column_gap)
     for (int k = 0; k < length; ++k, ++it)
     {
       BOOST_REQUIRE(joint->next);
-      BOOST_CHECK(joint->next->prev == joint);
+      BOOST_CHECK(joint->next->prev() == joint);
       joint = joint->next;
       BOOST_CHECK_EQUAL(joint == start, k + 1 == length);
     }
@@ -89,7 +89,7 @@ std::size_t cancelled_joints(Trax::JointMerger& merger)
 {
   std::size_t count = 0;
   for (const auto* joint : merger.pool())
-    if (joint->used)
+    if (joint->used())
       ++count;
   return count;
 }
@@ -128,4 +128,88 @@ BOOST_AUTO_TEST_CASE(row_cache_collision_and_stale_slot)
   add_full_cell(merger, 20, 3);
   merger.merge_row();
   BOOST_CHECK_EQUAL(cancelled_joints(merger), 6U);
+}
+
+BOOST_AUTO_TEST_CASE(compact_ring_at_pool_boundary)
+{
+  using namespace Trax;
+  // Vary the space remaining before the first block ends. Exercise both
+  // a complete ring and a shared edge replaced by only one new joint.
+  for (std::size_t remaining = 0; remaining <= 6; ++remaining)
+  {
+    JointMerger merger;
+    const auto padding = 16384 - remaining;
+    for (std::size_t i = 0; i < padding; ++i)
+      merger.create(Vertex{});
+    merger.finish_cell();
+    merger.begin_cell(10);
+    Vertices square;
+    square.push_back(Vertex(10, 0, VertexType::Corner, 10, 0, false));
+    square.push_back(Vertex(10, 1, VertexType::Corner, 10, 1, false));
+    square.push_back(Vertex(11, 1, VertexType::Corner, 11, 1, false));
+    square.push_back(Vertex(11, 0, VertexType::Corner, 11, 0, false));
+    merger.merge_cell(square);
+    merger.finish_cell();
+    merger.begin_cell(11);
+    Vertices triangle;
+    triangle.push_back(square[3]);
+    triangle.push_back(square[2]);
+    triangle.push_back(Vertex(12, 1, VertexType::Diagonal_hi, 11.5, 0.5, true));
+    merger.merge_cell(triangle);
+    BOOST_REQUIRE_EQUAL(merger.pool().size(), padding + 5);
+    auto it = merger.pool().end();
+    auto* tip = *--it;
+    BOOST_CHECK(tip->ghost());
+    BOOST_CHECK(tip->matches(triangle[2]));
+    BOOST_CHECK(tip->prev()->matches(square[2]));
+    BOOST_CHECK(tip->next->matches(square[3]));
+    auto* joint = tip;
+    for (int i = 0; i < 5; ++i)
+    {
+      BOOST_REQUIRE(joint->next);
+      BOOST_CHECK(joint->next->prev() == joint);
+      joint = joint->next;
+      BOOST_CHECK_EQUAL(joint == tip, i == 4);
+    }
+  }
+}
+
+BOOST_AUTO_TEST_CASE(compact_joint_link_tags)
+{
+  using namespace Trax;
+  if constexpr (sizeof(void*) == 8)
+    BOOST_CHECK_EQUAL(sizeof(Joint), 48U);
+
+  for (unsigned k = 0; k <= static_cast<unsigned>(VertexType::Interior); ++k)
+    for (bool ghost : {false, true})
+    {
+      const Vertex v(INT32_MIN, INT32_MAX, static_cast<VertexType>(k), 1.234567890123, -1e20, ghost);
+      Joint other;
+      Joint joint(v, &other, &other);
+      BOOST_CHECK(joint.prev() == &other && joint.next == &other);
+      BOOST_CHECK(joint.matches(v));
+      Joint* links[] = {&joint, &other, nullptr};
+      for (bool used : {false, true})
+      {
+        if (used)
+        {
+          joint.set_alt(&other);
+          joint.mark_used();
+          BOOST_CHECK(joint.alt() == &other);
+        }
+        for (auto* alt : links)
+          for (auto* prev : links)
+          {
+            joint.set_alt(alt);
+            joint.set_prev(prev);
+            BOOST_CHECK(joint.prev() == prev && joint.alt() == alt);
+            BOOST_CHECK_EQUAL(joint.simple_continuation(), !used && !alt);
+            BOOST_CHECK_EQUAL(joint.used(), used);
+            BOOST_CHECK_EQUAL(joint.ghost(), ghost);
+            BOOST_CHECK(joint.matches(v));
+            BOOST_CHECK_EQUAL(joint.x, v.x);
+            BOOST_CHECK_EQUAL(joint.y, v.y);
+          }
+      }
+    }
 }

@@ -123,29 +123,29 @@ std::string to_string(JointPool& pool, bool print_used)
   for (auto it = pool.begin(), end = pool.end(); it != end; ++it)
   {
     auto* j = *it;
-    if (!j->used || print_used)
+    if (!j->used() || print_used)
     {
       out += fmt::format("   {}\t{}\t{},{},{} : {},{},{}",
                          i,
                          reinterpret_cast<void*>(j),
-                         j->vertex.x,
-                         j->vertex.y,
-                         j->used ? "T" : "F",
-                         j->vertex.column,
-                         j->vertex.row,
-                         to_string(j->vertex.type));
-      auto* prev = j->prev;
+                         j->x,
+                         j->y,
+                         j->used() ? "T" : "F",
+                         j->column,
+                         j->row,
+                         to_string(j->type()));
+      auto* prev = j->prev();
       auto* next = j->next;
       out += fmt::format("\tprev={},{} @ {}\tnext={},{} @ {}",
-                         prev->vertex.x,
-                         prev->vertex.y,
+                         prev->x,
+                         prev->y,
                          resolve(pool, prev),
-                         next->vertex.x,
-                         next->vertex.y,
+                         next->x,
+                         next->y,
                          resolve(pool, next));
 
-      if (j->alt)
-        out += fmt::format("\tALT={}", resolve(pool, j->alt));
+      if (j->alt())
+        out += fmt::format("\tALT={}", resolve(pool, j->alt()));
       out += '\n';
     }
     ++i;
