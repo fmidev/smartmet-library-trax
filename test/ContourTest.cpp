@@ -3,6 +3,7 @@
 #include "JointMerger.h"
 #include "Contour.h"
 #include "GeometryCollection.h"
+#include "GridPoint.h"
 #include "Geos.h"
 #include "InterpolationType.h"
 #include "IsobandLimits.h"
@@ -1250,4 +1251,68 @@ BOOST_AUTO_TEST_CASE(exhausted_junction_cannot_close_a_ring)
     BOOST_CHECK(shells.empty());
     BOOST_CHECK(holes.empty());
   }
+}
+
+BOOST_AUTO_TEST_CASE(bulk_rows_match_scalar_grid)
+{
+  struct Scalar : Trax::TestGrid
+  {
+    Scalar() : TestGrid(97, 81, 300000, 6100000, 360000, 6200000)
+    {
+      for (long j = 0; j < 81; ++j)
+        for (long i = 0; i < 97; ++i)
+          set(i, j, float((i + 2 * j) % 17 - 2));
+      set(7, 9, std::numeric_limits<float>::infinity());
+      set(9, 8, -std::numeric_limits<float>::infinity());
+      set(20, 33, std::numeric_limits<float>::quiet_NaN());
+    }
+    std::array<long, 4> bbox() const override { return {3, 5, 90, 75}; }
+  } scalar;
+  struct Bulk : Scalar, Trax::GridRows
+  {
+    mutable std::atomic<int> reads{0};
+    mutable std::atomic<int> declines{0};
+    bool read_row(long i, long j, std::size_t n, Trax::GridPoint* out) const override
+    {
+      if (i != 3 || n != 89 || j < 5 || j > 76)
+        throw std::logic_error("Incorrect grid row span");
+      if (j % 5 == 0)
+      {
+        ++declines;
+        out[0] = {0, 0, 0};
+        return false;
+      }
+      ++reads;
+      for (std::size_t k = 0; k < n; ++k)
+        out[k] = {x(i + k, j), y(i + k, j), get(i + k, j)};
+      return true;
+    }
+  } bulk;
+  Trax::IsolineValues lines;
+  lines.add({1.5f, 4.f, 8.f});
+  Trax::IsobandLimits bands;
+  bands.add(1.5f, 4.f);
+  bands.add(4.f, 8.f);
+  for (auto mode : {Trax::InterpolationType::Linear, Trax::InterpolationType::Midpoint,
+                    Trax::InterpolationType::Logarithmic})
+    for (bool band : {false, true})
+    {
+      auto encode = [&](const Trax::Grid& grid)
+      {
+        Trax::Contour c;
+        c.interpolation(mode);
+        auto result = band ? c.isobands(grid, bands) : c.isolines(grid, lines);
+        std::ostringstream bytes;
+        for (auto& geometry : result)
+          geometry.wkb(bytes);
+        return bytes.str();
+      };
+      bulk.reads = bulk.declines = 0;
+      const auto expected = encode(scalar);
+      // Midpoint interpolation only generates isobands.
+      BOOST_REQUIRE_EQUAL(expected.empty(), !band && mode == Trax::InterpolationType::Midpoint);
+      BOOST_CHECK(encode(bulk) == expected);
+      BOOST_CHECK_GT(bulk.reads.load(), 0);
+      BOOST_CHECK_GT(bulk.declines.load(), 0);
+    }
 }

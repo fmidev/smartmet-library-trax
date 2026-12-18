@@ -7,6 +7,18 @@
 
 namespace Trax
 {
+struct GridPoint;
+
+// Optional interface for grids with efficient contiguous row access.
+// Return false to use scalar access. Fill raw coordinates and values without
+// changing missing values, projection, or the grid's wraparound semantics.
+class GridRows
+{
+ public:
+  virtual ~GridRows() = default;
+  virtual bool read_row(long i, long j, std::size_t count, GridPoint* out) const = 0;
+};
+
 class Grid
 {
  public:

@@ -590,12 +590,20 @@ bool prefer_segments(const Grid& grid, const std::array<long, 4>& box, const Iso
 // like NaN, interpolating towards them would produce NaN coordinates. The same
 // applies to values <= -1 in logarithmic interpolation, log1p is not finite for them.
 void fill_buffers(const Grid& grid,
+                  const GridRows* rows,
                   const std::array<long, 4>& area,
                   std::size_t j,
                   bool logarithmic,
                   std::vector<GridPoint>& points)
 {
   auto imin = area[0];
+  if (rows && rows->read_row(imin, j, points.size(), points.data()))
+  {
+    for (auto& point : points)
+      if (std::isinf(point.z) || (logarithmic && point.z <= -1))
+        point.z = std::numeric_limits<float>::quiet_NaN();
+    return;
+  }
   for (auto i = 0UL; i < points.size(); i++)
   {
     auto ii = i + imin;
@@ -630,7 +638,8 @@ void Contour::Impl::contour_rows(const Grid& grid,
   std::vector<GridPoint> row1(nx);
   std::vector<GridPoint> row2(nx);
   const bool logarithmic = (m_itype == InterpolationType::Logarithmic);
-  fill_buffers(grid, bbox, jmin, logarithmic, row1);
+  const auto* rows = dynamic_cast<const GridRows*>(&grid);
+  fill_buffers(grid, rows, bbox, jmin, logarithmic, row1);
 
   // Only a single, unambiguous owner may replace a run of ordinary cells.
   bool strips = isobands && !needs_two_passes && !m_contour_missing &&
@@ -666,14 +675,14 @@ void Contour::Impl::contour_rows(const Grid& grid,
                       : -1;
       }
     };
-    fill_buffers(grid, bbox, jmin + 1, logarithmic, row2);
+    fill_buffers(grid, rows, bbox, jmin + 1, logarithmic, row2);
     classify(jmin, row1, row2, current);
     for (long j = jmin; j <= jmax; ++j)
     {
       Fmi::check_cancelled();
       if (j < jmax)
       {
-        fill_buffers(grid, bbox, j + 2, logarithmic, row3);
+        fill_buffers(grid, rows, bbox, j + 2, logarithmic, row3);
         classify(j + 1, row2, row3, above);
       }
       else
@@ -769,7 +778,7 @@ void Contour::Impl::contour_rows(const Grid& grid,
   {
     Fmi::check_cancelled();
 
-    fill_buffers(grid, bbox, j + 1, logarithmic, row2);  // update the 2nd row
+    fill_buffers(grid, rows, bbox, j + 1, logarithmic, row2);  // update the 2nd row
 
     // Keep Cell i,j coordinates continuous by applying a shift in the second loop
     auto ishift = 0;
