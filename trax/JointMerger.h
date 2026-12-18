@@ -94,6 +94,7 @@ class JointMerger
   JointPool::iterator m_row_end{m_pool.end()};          // end position of topmost finished row
   JointPool::iterator m_bottom_start{m_pool.end()};     // start of first finished row (bottom edge)
   JointPool::iterator m_bottom_end{m_pool.end()};       // end of first finished row (bottom edge)
+  bool m_cache_complete = false;  // All eligible top-row keys were indexed.
   bool m_bottom_captured = false;                       // has the bottom boundary been captured yet
   JointPool::iterator m_last_cell_start{m_pool.end()};  // range of last cell
   JointPool::iterator m_last_cell_end{m_pool.end()};    // merge may include last cell plus one ring

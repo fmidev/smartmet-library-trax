@@ -75,3 +75,57 @@ BOOST_AUTO_TEST_CASE(shared_edge_after_column_gap)
     }
   }
 }
+
+namespace
+{
+void add_full_cell(Trax::JointMerger& merger, int i, int j)
+{
+  const auto point = [](int x, int y) { return Trax::GridPoint(x, y, 1); };
+  const Trax::Cell c(point(i, j), point(i, j + 1), point(i + 1, j + 1), point(i + 1, j), i, j);
+  Trax::CellBuilder::isoband_linear(merger, c, Trax::Range(0, 2));
+}
+
+std::size_t cancelled_joints(Trax::JointMerger& merger)
+{
+  std::size_t count = 0;
+  for (const auto* joint : merger.pool())
+    if (joint->used)
+      ++count;
+  return count;
+}
+}  // namespace
+
+BOOST_AUTO_TEST_CASE(row_cache_unchanged_maximum)
+{
+  // The initial maximum is zero. A padded cell below row zero does not
+  // advance it, so its top edge is absent from the cache but still matches.
+  Trax::JointMerger merger;
+  add_full_cell(merger, -1, -1);
+  merger.merge_row();
+  add_full_cell(merger, -1, 0);
+  merger.merge_row();
+  BOOST_CHECK_EQUAL(cancelled_joints(merger), 2U);
+}
+
+BOOST_AUTO_TEST_CASE(row_cache_collision_and_stale_slot)
+{
+  // Columns 512 apart alias in a cache bank. Both shared edges must
+  // cancel even though the second cell overwrites the first cell's slots.
+  Trax::JointMerger merger;
+  for (int j = 0; j < 2; ++j)
+  {
+    add_full_cell(merger, 0, j);
+    add_full_cell(merger, 512, j);
+    merger.merge_row();
+  }
+  BOOST_CHECK_EQUAL(cancelled_joints(merger), 4U);
+
+  // Reuse a bank with old collision entries. Only column 20 has an edge
+  // on the immediately preceding row.
+  add_full_cell(merger, 20, 2);
+  merger.merge_row();
+  add_full_cell(merger, 0, 3);
+  add_full_cell(merger, 20, 3);
+  merger.merge_row();
+  BOOST_CHECK_EQUAL(cancelled_joints(merger), 6U);
+}
