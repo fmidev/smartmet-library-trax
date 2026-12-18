@@ -89,8 +89,8 @@ class Contour::Impl
   void isoband(int index, const Cell& c);
 
   // Based on min/max values update contour indexes to be checked
-  bool update_isolines_to_check(const MinMax& minmax);
-  bool update_isobands_to_check(const MinMax& minmax);
+  inline bool update_isolines_to_check(const MinMax& minmax);
+  inline bool update_isobands_to_check(const MinMax& minmax);
 
   // ---- Member variables ----
 

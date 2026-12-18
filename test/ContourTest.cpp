@@ -1482,6 +1482,32 @@ BOOST_AUTO_TEST_CASE(logarithmic_subdivision_at_shared_upper_corner)
   }
 }
 
+BOOST_AUTO_TEST_CASE(cell_range_with_one_missing_corner)
+{
+  // Every remaining triangle spans the threshold. In particular a NaN in
+  // the first position must not hide the finite extrema from the level search.
+  Trax::Contour c;
+  c.threads(1);
+  c.strict(true);
+  Trax::IsolineValues lines;
+  lines.add(0.5F);
+  Trax::IsobandLimits bands;
+  bands.add(0, 0.5F);
+  bands.add(0.5F, 1);
+  for (int corner = 0; corner < 4; ++corner)
+  {
+    Trax::TestGrid grid(2, 2, 0, 0, 1, 1);
+    grid.set(1, 0, 1);
+    grid.set(0, 1, 1);
+    grid.set(corner % 2, corner / 2, NAN);
+    BOOST_CHECK(!c.isolines(grid, lines).front().empty());
+    const auto result = c.isobands(grid, bands);
+    BOOST_REQUIRE_EQUAL(result.size(), 2);
+    BOOST_CHECK(!result[0].empty());
+    BOOST_CHECK(!result[1].empty());
+  }
+}
+
 BOOST_AUTO_TEST_CASE(skip_fully_missing_cell_runs)
 {
   struct Grid : Trax::TestGrid
