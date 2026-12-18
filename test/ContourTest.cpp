@@ -1479,3 +1479,50 @@ BOOST_AUTO_TEST_CASE(logarithmic_subdivision_at_shared_upper_corner)
     BOOST_CHECK_EQUAL(contour(5, n), expected);
   }
 }
+
+BOOST_AUTO_TEST_CASE(skip_fully_missing_cell_runs)
+{
+  struct Grid : Trax::TestGrid
+  {
+    Grid() : TestGrid(15, 5, 0, 0, 14, 4) {}
+    mutable int missing_checks = 0;
+    bool valid(long i, long) const override
+    {
+      if (i < 5 || i >= 9)
+        ++missing_checks;
+      return true;
+    }
+  } grid;
+
+  // The only finite columns are 6..8. Keep the partially missing cells at
+  // both ends and compare the ordinary contours with the finite strip.
+  Trax::TestGrid strip(3, 5, 6, 0, 8, 4);
+  for (int j = 0; j < 5; ++j)
+    for (int i = 0; i < 15; ++i)
+    {
+      grid.set(i, j, i >= 6 && i <= 8 ? float(i - 6) : NAN);
+      if (i >= 6 && i <= 8)
+        strip.set(i - 6, j, float(i - 6));
+    }
+
+  Trax::Contour c;
+  c.threads(1);
+  c.strict(true);
+  Trax::IsolineValues lines;
+  lines.add(0.5F);
+  Trax::IsobandLimits bands;
+  bands.add(0.5F, 1.5F);
+  const auto line = c.isolines(grid, lines);
+  BOOST_CHECK_EQUAL(grid.missing_checks, 0);
+  BOOST_CHECK_EQUAL(line.front().wkt(), c.isolines(strip, lines).front().wkt());
+  grid.missing_checks = 0;
+  const auto band = c.isobands(grid, bands);
+  BOOST_CHECK_EQUAL(grid.missing_checks, 0);
+  BOOST_CHECK_EQUAL(band.front().wkt(), c.isobands(strip, bands).front().wkt());
+
+  // A request for missing values must still consult the mask in those runs.
+  Trax::IsobandLimits missing;
+  missing.add(NAN, NAN);
+  c.isobands(grid, missing);
+  BOOST_CHECK_GT(grid.missing_checks, 0);
+}

@@ -661,6 +661,15 @@ void Contour::Impl::contour_rows(const Grid& grid,
       {
         for (long i = begin; i < end; ++i)
         {
+          // A run of missing vertical edges contains no ordinary isoband.
+          // Stop at the first mixed cell or the end of this side of the wrap.
+          if (std::isnan(bottom[i].z) && std::isnan(top[i].z))
+          {
+            while (i < end && std::isnan(bottom[i + 1].z) && std::isnan(top[i + 1].z))
+              tags[i++] = -2;
+            if (i == end)
+              break;
+          }
           if (!grid.valid(imin + i, j))
           {
             tags[i] = -2;
@@ -833,6 +842,14 @@ void Contour::Impl::contour_rows(const Grid& grid,
       const auto end = loop_limits[k + 1];
       for (auto i = loop_limits[k]; i < end; ++i)
       {
+        // Skip only fully missing cells. Missing-value contours still need the mask.
+        if (!isobands && !m_contour_missing && std::isnan(row1[i].z) && std::isnan(row2[i].z))
+        {
+          while (i < end && std::isnan(row1[i + 1].z) && std::isnan(row2[i + 1].z))
+            ++i;
+          if (i == end)
+            break;
+        }
         // A cell strictly between two levels cannot contribute, even if masked.
         // Reuse the shared edge and stop at exact hits, NaNs or the end of this span.
         if (!isobands && !m_contour_missing && m_min_index > 0)
