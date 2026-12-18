@@ -639,9 +639,13 @@ void Contour::Impl::contour_rows(const Grid& grid,
   std::vector<GridPoint> row1(nx);
   std::vector<GridPoint> row2(nx);
   const bool logarithmic = (m_itype == InterpolationType::Logarithmic);
+  // On 54 SmartMet fields, bulk NormalGrid reads cut combined serial contour time
+  // by 9.0% in EPSG 3035 and 9.5% in EPSG 3857 versus scalar access (6862ba7).
   const auto* rows = dynamic_cast<const GridRows*>(&grid);
   fill_buffers(grid, rows, bbox, jmin, logarithmic, row1);
 
+  // Boundary strips (9d46651) gave 9.6x on a constant synthetic grid and
+  // 1.01x on a dense grid with one thread. Interior coverage matters.
   // Only a single, unambiguous owner may replace a run of ordinary cells.
   bool strips = isobands && !m_contour_missing &&
                 m_itype == InterpolationType::Linear && nx >= 5;
@@ -661,6 +665,8 @@ void Contour::Impl::contour_rows(const Grid& grid,
       {
         for (long i = begin; i < end; ++i)
         {
+          // Skipping missing runs (5969d05) cut serial band time by 5.7% across
+          // 240 projected SmartMet field, adapter and projection combinations.
           // A run of missing vertical edges contains no ordinary isoband.
           // Stop at the first mixed cell or the end of this side of the wrap.
           if (std::isnan(bottom[i].z) && std::isnan(top[i].z))
@@ -688,6 +694,8 @@ void Contour::Impl::contour_rows(const Grid& grid,
             continue;
           }
 
+          // Shifted strips plus shared-edge reuse (4bc4e65) cut band time by 39%
+          // on 12 Pacific Mercator wave fields with one thread and 50% with four.
           // Within a full strip the shared edge is already inside this band.
           // Only the two new corners need testing until the strip ends.
           for (;;)
@@ -842,6 +850,8 @@ void Contour::Impl::contour_rows(const Grid& grid,
       const auto end = loop_limits[k + 1];
       for (auto i = loop_limits[k]; i < end; ++i)
       {
+        // The corresponding isoline saving for 5969d05 was 4.7% across the
+        // same 240 projected SmartMet cases with one thread.
         // Skip only fully missing cells. Missing-value contours still need the mask.
         if (!isobands && !m_contour_missing && std::isnan(row1[i].z) && std::isnan(row2[i].z))
         {
@@ -850,6 +860,10 @@ void Contour::Impl::contour_rows(const Grid& grid,
           if (i == end)
             break;
         }
+        // The original interval check (1d549a5) saved 22.6% on a smooth synthetic
+        // grid and 4.9% on a dense one, serially. The run extension (3584c1c)
+        // saved 2.9% in the four-thread projected confirmation run vs e8d040e
+        // with the accompanying strip changes included.
         // A cell strictly between two levels cannot contribute, even if masked.
         // Reuse the shared edge and stop at exact hits, NaNs or the end of this span.
         if (!isobands && !m_contour_missing && m_min_index > 0)

@@ -154,6 +154,8 @@ GeometryCollection order_open(const std::vector<SegmentBatch*>& batches,
 }
 }  // namespace
 
+// The adaptive tracer and scratch reuse (1b6eea4) cut serial time by 23.9%
+// on 144 synthetic peaks but cost 1.5% on the smooth test vs 1d549a5.
 GeometryCollection trace_segments(
     const std::vector<SegmentBatch*>& batches, float level, long first, long width, bool strict)
 {

@@ -69,6 +69,9 @@ using SortedPolylines = std::multimap<JoinCoordinate, Polyline>;
 using JoinCandidate = SortedPolylines::iterator;
 using JoinCandidates = std::list<JoinCandidate>;
 
+// Together with scratch reuse and moving completed rings, this index
+// (5c69f08) cut band time by 9.6% serially and 12.3% with four threads
+// on 54 SmartMet fields. These figures cover the combined change.
 // A block covers 32 consecutive edges, including both endpoints.
 // Build the index only if a large shell needs a second point test.
 struct ShellEdgeIndex
@@ -710,6 +713,8 @@ static void assemble_polygons(Polygons& polygons, Polylines& shells, Holes& hole
     if (holes.empty())
       return;
 
+    // Packing (0b26025) cut band time by 7.6% serially and 6.9% with four
+    // threads over 240 projected SmartMet cases, including ambiguity retries.
     // A single leaf needs no packing.
     bool packed = polygons.size() > node_capacity;
     auto rtree = packed ? packed_rtree(polygons) : build_rtree(polygons);

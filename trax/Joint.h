@@ -9,6 +9,8 @@ struct Joint
   explicit Joint(const Vertex& v) : vertex(v) {}
   Joint() = default;
 
+  // Reusing tail padding (1566f9a) reduced the x86-64 size from 64 to
+  // 56 bytes per joint (12.5%) without compressing pointers.
   // Note the placement of Vertex for optimal alignment
   Joint* prev = nullptr;  // previous vertex on the path
   Joint* next = nullptr;  // next vertex on the path

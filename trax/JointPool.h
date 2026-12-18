@@ -71,6 +71,8 @@ class JointPool
   JointPool& operator=(JointPool&&) = delete;
 
  private:
+  // Inlining joint creation and polyline operations together (705677b)
+  // saved 2.4% serially and 1.5% with four threads on 66 projected fields.
   // JointMerger can inline the common case while create() stays available
   // as an out-of-line entry point.
   Joint* create_impl(const Vertex& vertex)
