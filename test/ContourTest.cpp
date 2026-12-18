@@ -6,6 +6,7 @@
 #include "GridPoint.h"
 #include "Geos.h"
 #include "InterpolationType.h"
+#include "Impl.h"
 #include "IsobandLimits.h"
 #include "IsolineValues.h"
 #include "Polygon.h"
@@ -1526,4 +1527,77 @@ BOOST_AUTO_TEST_CASE(skip_fully_missing_cell_runs)
   missing.add(NAN, NAN);
   c.isobands(grid, missing);
   BOOST_CHECK_GT(grid.missing_checks, 0);
+}
+
+BOOST_AUTO_TEST_CASE(largest_first_level_dispatch)
+{
+  using Tasks = std::vector<std::function<void()>>;
+  const std::vector<Trax::detail::LevelWork> work{{0, 1}, {1, 0}, {2, 30}, {3, 30}, {4, 4}};
+  const auto caller = std::this_thread::get_id();
+  std::vector<int> serial;
+  Tasks tasks;
+  for (int i = 0; i < 5; ++i)
+    tasks.emplace_back([&, i] { serial.push_back(i); });
+  Trax::detail::run_bands(tasks, work);
+  BOOST_CHECK((serial == std::vector<int>{0, 1, 2, 3, 4}));
+
+  // One worker makes dispatch order observable without relying on timings.
+  Trax::Contour::set_worker_threads(1);
+  struct ResetPool
+  {
+    ~ResetPool() { Trax::Contour::set_worker_threads(0); }
+  } reset;
+
+  int owner = -1;
+  std::vector<int> queued;
+  auto dispatch = [&](const std::vector<Trax::detail::LevelWork>& order) {
+    owner = -1;
+    queued.clear();
+    tasks.clear();
+    for (int i = 0; i < 5; ++i)
+      tasks.emplace_back([&, i] {
+        if (std::this_thread::get_id() == caller)
+          owner = i;
+        else
+          queued.push_back(i);
+      });
+    Trax::detail::run_bands(tasks, order);
+  };
+
+  dispatch(work);
+  BOOST_CHECK_EQUAL(owner, 2);
+  BOOST_CHECK((queued == std::vector<int>{3, 4, 0, 1}));
+  dispatch({});  // Row processing retains its original order.
+  BOOST_CHECK_EQUAL(owner, 0);
+  BOOST_CHECK((queued == std::vector<int>{1, 2, 3, 4}));
+}
+
+BOOST_AUTO_TEST_CASE(level_failures_follow_original_order)
+{
+  Trax::Contour::set_worker_threads(2);
+  struct ResetPool
+  {
+    ~ResetPool() { Trax::Contour::set_worker_threads(0); }
+  } reset;
+
+  // Level 2 runs on the caller. An earlier failing worker takes precedence,
+  // but a later failing worker must not override the caller's exception.
+  for (int first : {1, 2})
+  {
+    std::atomic<int> completed{0};
+    std::vector<std::function<void()>> tasks;
+    for (int i = 0; i < 4; ++i)
+      tasks.emplace_back([&, i] {
+        ++completed;
+        if (i >= first)
+          throw std::runtime_error(std::to_string(i));
+      });
+
+    const std::vector<Trax::detail::LevelWork> work{{0, 0}, {1, 1}, {2, 30}, {3, 20}};
+    BOOST_CHECK_EXCEPTION(Trax::detail::run_bands(tasks, work), std::runtime_error,
+                          [first](const std::runtime_error& e) {
+                            return e.what() == std::to_string(first);
+                          });
+    BOOST_CHECK_EQUAL(completed.load(), 4);
+  }
 }

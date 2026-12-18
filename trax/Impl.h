@@ -9,11 +9,25 @@
 #include "IsolineValues.h"
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace Trax
 {
 class Grid;
+
+namespace detail
+{
+struct LevelWork
+{
+  std::size_t level;
+  std::size_t size;
+};
+
+// Empty work estimates retain row order. Otherwise there is one entry
+// per task, with its original index and estimated finalization cost.
+void run_bands(std::vector<std::function<void()>>& tasks, std::vector<LevelWork> order = {});
+}  // namespace detail
 
 class Contour::Impl
 {
