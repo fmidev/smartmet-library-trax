@@ -63,15 +63,7 @@ JointPool::JointPool(JointPool&& other) noexcept
 
 Joint* JointPool::create(const Vertex& vertex)
 {
-  // WriteLock lock(pool_mutex);
-  if (m_size < m_capacity)
-  {
-    auto* joint = new (&m_buffer[m_block][m_next]) Joint(vertex);
-    ++m_next;
-    ++m_size;
-    return joint;
-  }
-  return create_slow(vertex);
+  return create_impl(vertex);
 }
 
 void JointPool::alloc_slow(std::size_t next_size)

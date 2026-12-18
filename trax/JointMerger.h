@@ -34,7 +34,7 @@ class JointMerger
   JointMerger& operator=(JointMerger&& other) = delete;
 
   // Create a new joint from the pool
-  Joint* create(const Vertex& vertex) { return m_pool.create(vertex); }
+  Joint* create(const Vertex& vertex) { return m_pool.create_impl(vertex); }
 
   JointPool& pool() { return m_pool; }
 

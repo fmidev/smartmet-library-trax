@@ -2,6 +2,7 @@
 #include "Joint.h"
 #include <array>
 #include <cstddef>
+#include <new>
 #include <string>
 
 namespace Trax
@@ -70,6 +71,19 @@ class JointPool
   JointPool& operator=(JointPool&&) = delete;
 
  private:
+  // JointMerger can inline the common case while create() stays available
+  // as an out-of-line entry point.
+  Joint* create_impl(const Vertex& vertex)
+  {
+    if (m_size >= m_capacity)
+      return create_slow(vertex);
+
+    auto* joint = new (&m_buffer[m_block][m_next]) Joint(vertex);
+    ++m_next;
+    ++m_size;
+    return joint;
+  }
+
   Joint* create_slow(const Vertex& vertex);
   void alloc_slow(std::size_t next_size);
 

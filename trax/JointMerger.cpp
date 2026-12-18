@@ -283,7 +283,7 @@ void JointMerger::merge_cell(const Vertices& vertices)
     Joint* prev_joint = j2;
     for (auto i = 2UL; i < vertices.size(); i++)
     {
-      auto* j = m_pool.create(vertices[i]);
+      auto* j = m_pool.create_impl(vertices[i]);
       prev_joint->next = j;
       j->prev = prev_joint;
       prev_joint = j;
@@ -299,12 +299,12 @@ void JointMerger::merge_cell(const Vertices& vertices)
     std::cout << "\tIndirect merge\n";
 #endif
     // Create all vertices and link them. Mark one as a duplicate if there was a match
-    Joint* first_joint = m_pool.create(vertices[0]);
+    Joint* first_joint = m_pool.create_impl(vertices[0]);
     Joint* prev_joint = first_joint;
 
     for (auto i = 1UL; i < vertices.size(); i++)
     {
-      auto* j = m_pool.create(vertices[i]);
+      auto* j = m_pool.create_impl(vertices[i]);
       prev_joint->next = j;  // link consecutive vertices
       j->prev = prev_joint;
       prev_joint = j;

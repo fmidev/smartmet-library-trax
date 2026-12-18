@@ -1,6 +1,6 @@
 #include "Polyline.h"
 #include "Endian.h"
-#include "Vertex.h"
+#include "PolylineBuilder.h"
 #include <boost/math/constants/constants.hpp>
 #include <fmt/format.h>
 #include <macgyver/Exception.h>
@@ -134,9 +134,7 @@ Polyline::Polyline(std::initializer_list<double> init_list)
 // A polyline is closed if it contains at least 3 points and the end points are equal
 bool Polyline::closed() const
 {
-  if (size() < 3)
-    return false;
-  return (xbegin() == xend() && ybegin() == yend());
+  return PolylineBuilder::closed(*this);
 }
 
 // A polyline is clockwise if it is closed and the signed area is positive.
@@ -281,13 +279,7 @@ bool Polyline::contains(const Polyline& other) const
 // such as an isoband range value appearing only in one corner of a grid cell.
 void Polyline::append(const Vertex& vertex)
 {
-  if (m_points.empty())
-  {
-    m_points.reserve(8);
-    m_points.emplace_back(vertex.x, vertex.y, vertex.ghost);
-  }
-  else if (m_points.back().x != vertex.x || m_points.back().y != vertex.y)  // ignore duplicates
-    m_points.emplace_back(vertex.x, vertex.y, vertex.ghost);
+  PolylineBuilder::append(*this, vertex);
 }
 
 // Append another polyline directly

@@ -2,6 +2,7 @@
 #include "BBox.h"
 #include "Joint.h"
 #include "JointPool.h"
+#include "PolylineBuilder.h"
 #include "SmallVector.h"
 #include "Vertex.h"
 #include "VertexType.h"
@@ -271,7 +272,7 @@ Joint* select_right_turn(const Vertex& vertex,
 
 bool finish_right_turning_sequence(Polylines& polylines, Polyline& polyline)
 {
-  if (polylines.empty() && polyline.closed())
+  if (polylines.empty() && PolylineBuilder::closed(polyline))
   {
     polylines.emplace_back(std::move(polyline));
     return true;
@@ -303,7 +304,7 @@ Polylines extract_right_turning_sequence(Joint* joint, bool strict, bool verbose
       std::cout << fmt::format("\t{},{}\n", vertex.x, vertex.y);
 #endif
 
-      polyline.append(vertex);
+      PolylineBuilder::append(polyline, vertex);
 
       // Stop when exterior (and holes attached to it) becomes closed
       if (finish_right_turning_sequence(polylines, polyline))

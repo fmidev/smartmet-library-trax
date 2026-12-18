@@ -76,6 +76,7 @@ class Polyline
   void remove_ghosts(Polylines& new_polylines);
 
  private:
+  friend struct PolylineBuilder;
   friend struct ShellEdgeIndex;
   Points m_points;
   BBox m_bbox;
