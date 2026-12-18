@@ -283,7 +283,7 @@ void Polyline::append(const Vertex& vertex)
 {
   if (m_points.empty())
   {
-    m_points.reserve(256);  // do not settle for a small initial allocation
+    m_points.reserve(8);
     m_points.emplace_back(vertex.x, vertex.y, vertex.ghost);
   }
   else if (m_points.back().x != vertex.x || m_points.back().y != vertex.y)  // ignore duplicates
