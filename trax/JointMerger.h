@@ -4,6 +4,7 @@
 #include "Vertex.h"
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <utility>
 
 namespace Trax
@@ -66,9 +67,11 @@ class JointMerger
   Range bottom_row() { return {m_bottom_start, m_bottom_end}; }
 
  private:
-  // Find match from the previous row [minpos...maxpos] and a search hint
-  // Joint* find_match(const Vertex& vertex, std::size_t minpos, std::size_t maxpos, std::size_t
-  // hint) const;
+  // One lazily allocated cache per active contour level and row band.
+  // High bit marks a collision. Entries age out with the pool position.
+  static constexpr unsigned slots = 1024;
+  std::unique_ptr<std::uint32_t[]> m_cache;
+  unsigned m_side = 0;
 
   JointPool m_pool;                                     // joints from one or more merged rows
   JointPool::iterator m_row_start{m_pool.end()};        // start position of topmost finished row

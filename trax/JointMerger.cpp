@@ -201,7 +201,9 @@ void merge_joint(Joint* joint, Joint* match)
 }  // namespace
 
 JointMerger::JointMerger(JointMerger&& other) noexcept
-    : m_pool(std::move(other.m_pool)),
+    : m_cache(std::move(other.m_cache)),
+      m_side(other.m_side),
+      m_pool(std::move(other.m_pool)),
       m_row_start(other.m_row_start),
       m_row_end(other.m_row_end),
       m_bottom_start(other.m_bottom_start),
@@ -404,47 +406,64 @@ void JointMerger::merge_row()
 
   auto hint = m_row_start;  // we expect matches to begin at the start of the rows
 
-  // The row to merge starts right after the previous row ending at m_row_end
-  for (auto it = m_row_end, end = m_pool.end(); it != end; ++it)
+  // Block sizes double, so block_size + pos is a continuous, strictly
+  // increasing identifier, including when a row straddles two blocks.
+  const auto end = m_pool.end();
+  const auto first = m_row_start.block_size + m_row_start.pos;
+  const auto stop = m_row_end.block_size + m_row_end.pos;
+  constexpr std::uint32_t collision = 1U << 31;
+  if (!m_cache && m_row_end != end)
+    m_cache = std::make_unique<std::uint32_t[]>(slots);
+  const unsigned read = m_side;
+  m_side ^= slots / 2;
+  const unsigned write = m_side;
+  constexpr unsigned mask = slots / 2 - 1;
+  for (auto it = m_row_end; it != end; ++it)
   {
     auto* joint = *it;
     const auto& vertex = joint->vertex;
-
     new_maxrow = std::max(new_maxrow, vertex.row);
+    const auto type = vertex.type;
+    if (joint->used || type == VertexType::Vertical_lo || type == VertexType::Vertical_hi ||
+        type == VertexType::Interior)
+      continue;
 
-    if (!prev_row_empty && !joint->used && vertex.row == m_maxrow && !is_vertical(vertex.type) &&
-        !is_interior(vertex.type))
+    // A hit requires an exact vertex match. Keys sharing a slot in one row
+    // are ambiguous and use the original ordered search instead.
+    const auto key = (static_cast<unsigned>(vertex.column) +
+                      static_cast<unsigned>(type) * 157U) & mask;
+    if (vertex.row > m_maxrow)
     {
-#if 0
-      std::cout << fmt::format("\tSearching for {},{} from range {}..{}\n",
-                               vertex.x,
-                               vertex.y,
-                               reinterpret_cast<void*>(*m_row_start),
-                               reinterpret_cast<void*>(*m_row_end));
-#endif
-      auto match_iter = find_match(vertex, hint, m_row_start, m_row_end);
-      if (match_iter != m_row_end)
+      const auto id = it.block_size + it.pos;
+      if (id < collision)
       {
-        merge_joint(joint, *match_iter);
-        hint = match_iter;
-#if 0
-        std::cout << "Joints after one joint merge:\n" << to_string(m_pool) << "\n";
-#endif
+        auto& slot = m_cache[write + key];
+        slot = static_cast<std::uint32_t>(id) | ((slot & ~collision) >= stop ? collision : 0U);
       }
     }
-#if 0
-    else if (joint->used)
-      std::cout << "\tSkipping used joint\n";
-    else if (vertex.row != m_maxrow)
-      std::cout << fmt::format("\tSkipping {},{} since vertex row {} != m_maxrow {}\n",
-                               vertex.x,
-                               vertex.y,
-                               vertex.row,
-                               m_maxrow);
-    else if (is_vertical(vertex.type))
-      std::cout << fmt::format(
-          "\tSkipping {},{} since vertex type is vertical\n", vertex.x, vertex.y);
-#endif
+    else if (!prev_row_empty && vertex.row == m_maxrow)
+    {
+      const auto id = m_cache[read + key];
+      if (id >= first && id < stop && id < collision &&
+          id - m_row_start.block_size < m_row_start.block_size)
+      {
+        auto match = m_row_start;
+        match.pos = id - match.block_size;
+        auto* candidate = *match;
+        if (candidate->vertex == vertex && !candidate->used)
+        {
+          merge_joint(joint, candidate);
+          hint = match;
+          continue;
+        }
+      }
+      auto match = find_match(vertex, hint, m_row_start, m_row_end);
+      if (match != m_row_end)
+      {
+        merge_joint(joint, *match);
+        hint = match;
+      }
+    }
   }
 
   // New finished row

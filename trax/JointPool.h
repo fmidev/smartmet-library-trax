@@ -31,6 +31,7 @@ class JointPool
   class iterator
   {
     friend class JointPool;
+    friend class JointMerger;
 
    public:
     explicit iterator(JointPool* p) : pool(p) {}
