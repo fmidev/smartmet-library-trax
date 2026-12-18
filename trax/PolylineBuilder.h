@@ -14,7 +14,7 @@ struct PolylineBuilder
     return line.size() >= 3 && line.xbegin() == line.xend() && line.ybegin() == line.yend();
   }
 
-  static void append(Polyline& line, const Vertex& vertex)
+  [[gnu::always_inline]] static void append(Polyline& line, const Vertex& vertex)
   {
     auto& points = line.m_points;
     if (points.empty())
