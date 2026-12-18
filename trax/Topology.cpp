@@ -6,7 +6,17 @@
 #include "SmallVector.h"
 #include "Vertex.h"
 #include "VertexType.h"
+// Packing instantiates Boost.Container's out-of-line length-error helper.
+// Keep it local on ELF so it does not add a PLT entry and shift the hot
+// contour loops in the shared library.
+#if defined(__GNUC__) && defined(__ELF__)
+#pragma GCC visibility push(hidden)
+#include <boost/container/throw_exception.hpp>
+#pragma GCC visibility pop
+#endif
 #include <boost/geometry.hpp>
+#include <boost/iterator/counting_iterator.hpp>
+#include <boost/iterator/transform_iterator.hpp>
 #include <fmt/format.h>
 #include <macgyver/Exception.h>
 #include <algorithm>
@@ -31,7 +41,8 @@ namespace bgi = boost::geometry::index;
 using bg_point = bg::model::point<double, 2, bg::cs::cartesian>;
 using bg_box = bg::model::box<bg_point>;
 using bg_value = std::pair<bg_box, Polygons::iterator>;
-using bg_rtree = bgi::rtree<bg_value, bgi::rstar<16>>;  // R* variant
+constexpr std::size_t node_capacity = 16;
+using bg_rtree = bgi::rtree<bg_value, bgi::rstar<node_capacity>>;
 
 // We may sort polylines base on the head coordinate or the tail coordinate. Head sort
 // is for appending to a growing polyline, tail for prepending. Appending is sufficient
@@ -469,6 +480,18 @@ bg_rtree build_rtree(Polygons& polygons)
   return rtree;
 }
 
+// Use the stable polygon iterators directly instead of staging a second copy
+// of every box. Boost keeps its own array of centers and input iterators.
+bg_rtree packed_rtree(Polygons& polygons)
+{
+  const auto value = [](Polygons::iterator it)
+  { return bg_value{make_bg_box(it->exterior().bbox()), it}; };
+  const auto begin = boost::make_counting_iterator(polygons.begin());
+  const auto end = boost::make_counting_iterator(polygons.end());
+  return bg_rtree(boost::make_transform_iterator(begin, value),
+                  boost::make_transform_iterator(end, value));
+}
+
 std::list<Polygons::iterator> possible_rtree_shells(const bg_rtree& rtree, const Polyline& hole)
 {
   auto query_box = make_bg_box(hole.bbox());
@@ -532,6 +555,22 @@ Polygons::iterator innermost_polygon(const std::list<Polygons::iterator>& polygo
       ret = it;
 
   return ret;
+}
+
+// The traversal order cannot change the choice if one box is contained
+// by every other candidate and equal to none of them.
+bool unique_innermost(Polygons::iterator polygon, const std::list<Polygons::iterator>& candidates)
+{
+  const auto& box = polygon->exterior().bbox();
+  for (const auto& other : candidates)
+  {
+    if (other == polygon)
+      continue;
+    const auto& outer = other->exterior().bbox();
+    if (!outer.contains(box) || box.contains(outer))
+      return false;
+  }
+  return true;
 }
 
 // Trace a ring starting from the joint turning right, then separate the holes touching the
@@ -671,11 +710,9 @@ static void assemble_polygons(Polygons& polygons, Polylines& shells, Holes& hole
     if (holes.empty())
       return;
 
-    // TODO: Should we optimize in case there is just one polygon?
-
-    // Build an R-tree of the polygon exterior bounding boxes for speed
-
-    auto rtree = build_rtree(polygons);
+    // A single leaf needs no packing.
+    bool packed = polygons.size() > node_capacity;
+    auto rtree = packed ? packed_rtree(polygons) : build_rtree(polygons);
     ShellIndex index;
 
     for (auto it = holes.begin(); it != holes.end();)
@@ -697,6 +734,15 @@ static void assemble_polygons(Polygons& polygons, Polylines& shells, Holes& hole
         else
         {
           auto polygon = innermost_polygon(candidates);
+          if (packed && candidates.size() > 1 && !unique_innermost(polygon, candidates))
+          {
+            // Retry this hole in the original query order. Release packed nodes
+            // first and keep the incremental tree for all subsequent holes.
+            rtree.clear();
+            rtree = build_rtree(polygons);
+            packed = false;
+            continue;
+          }
 #if 0
           std::cout << fmt::format("\tInnermost polygon: {}\n", polygon->wkt());
 #endif
