@@ -124,6 +124,9 @@ class Contour::Impl
   // Extra shell extent or NaN if there is none
   double m_shell = 0;
 
+  // Points at which a row of the grid being contoured has collapsed
+  Pinches m_pinches;
+
   // Unfinished geometries, one for each contour
   using Builders = std::vector<Builder>;
   Builders m_builders;

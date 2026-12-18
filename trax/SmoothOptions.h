@@ -47,9 +47,9 @@
 // fixed integer kernels (preserving peak height/width better than a moving
 // average, but able to overshoot the data range near steep edges), uses a
 // fixed odd-reflection (mirror) boundary, and rejects any window touching a
-// NaN. It therefore does NOT honour `boundary`, `passes` or the periodic
-// x-wrap, and preserves the missing-data footprint unconditionally. Prefer the
-// methods above for new code.
+// NaN. It therefore does NOT honour `boundary` or `passes`, and preserves the
+// missing-data footprint unconditionally. The windows of a periodic grid wrap
+// around in x instead of being mirrored. Prefer the methods above for new code.
 
 namespace Trax
 {

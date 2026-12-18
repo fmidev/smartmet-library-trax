@@ -18,8 +18,8 @@
 
 Summary: Trax library
 Name: %{SPECNAME}
-Version: 26.12.3
-Release: 3%{?dist}.fmi
+Version: 26.12.18
+Release: 2%{?dist}.fmi
 License: MIT
 Group: Development/Libraries
 URL: https://github.com/fmidev/smartmet-library-trax
@@ -92,6 +92,14 @@ Trax isoline/isoband calculation library development files
 %{_includedir}/smartmet/%{DIRNAME}
 
 %changelog
+* Fri Dec 18 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.18-2.fmi
+- Accelerate isolines and isobands, reduce joint storage and support bulk grid rows
+- Fix subdivision, row matching and strict ring traversal at shared vertices
+
+* Fri Dec 18 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.18-1.fmi
+- Fixed isobands of grids with a row collapsed into a point, such as a pole of global data in a polar map: an isoband reaching the point in several sectors was not a valid polygon, since its ring passed through the point several times via different vertices
+- Savitzky-Golay smoothing wraps grids periodic in x, such as global data, around like the other smoothing methods do, instead of mirroring them at the edges. Added an overload of savitzky_golay() with the period
+
 * Thu Dec 3 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.3-3.fmi
 - Fixed gaps between isobands in saddle cells with three levels, corners at the lower limit next to missing corners, duplicate isovalues and limits, isobands containing later isobands, logarithmic interpolation of values without a logarithm
 

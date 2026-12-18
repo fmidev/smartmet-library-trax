@@ -27,6 +27,7 @@ Trax is a high-performance C++ library for generating **isobands** (filled conto
    - [Special case: melt — saddle with diagonal corners on the upper limit](#special-case-melt--saddle-with-diagonal-corners-on-the-upper-limit)
    - [Special case: double saddle (BABA / ABAB)](#special-case-double-saddle-baba--abab)
    - [Special case: NaN corner — triangular contouring](#special-case-nan-corner--triangular-contouring)
+   - [Special case: a row collapsed into a point](#special-case-a-row-collapsed-into-a-point)
 7. [Output Integration (OGR / GEOS)](#output-integration-ogr--geos)
 8. [Performance Design](#performance-design)
    - [Parallel row-band processing](#parallel-row-band-processing)
@@ -587,6 +588,12 @@ The dashed grey line is the phantom diagonal — it splits the cell so that the 
 Cells with **two or more** NaN corners are skipped; no contour fragment is generated. To fill in those regions explicitly, add a `Range(NaN, NaN)` to `IsobandLimits` — see [Using Missing-Value Limits](#using-missing-value-limits-to-contour-nan-areas) — or a `NaN` value to `IsolineValues` for the boundary curve.
 
 The phantom diagonal on a NaN-triangle cell is a true bilinear curve too, but its bilinear coefficients differ from the four-corner cell, so the `Contour::subdivide()` densifier intentionally leaves NaN-triangle cases piecewise-linear.
+
+### Special case: a row collapsed into a point
+
+The first or the last row of a latlon grid is a pole, which is a single point in a polar map: all the points of the row have the same coordinates, and the cells next to it are triangles. The cells are contoured as usual, the collapsed edge having no length, and the vertices of the row stay distinct since vertices are identified by their position in the grid. If the values of the row differ, as those of the components of the wind do, an isoband may reach the pole in several sectors which are connected elsewhere, and its ring then passes through the pole several times via different vertices: the ring touches itself, which is not a valid polygon.
+
+`Contour::isobands()` finds the rows whose points coincide, comparing all but the outermost columns since those may be padding outside the data, and the rings are split at those points as they are at a vertex with alternative paths. The parts are joined again by taking left turns, which separates the holes touching the exterior at the point, and the result is valid. A ring is closed when it returns to the coordinates where it started, hence the rings are not started at such a point. Isolines are not split: a line may touch itself.
 
 ---
 
