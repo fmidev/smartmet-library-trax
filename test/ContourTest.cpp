@@ -1408,3 +1408,41 @@ BOOST_AUTO_TEST_CASE(full_isoband_strips_match_individual_cells)
   BOOST_CHECK(strips[0] == cells[0]);
   BOOST_CHECK(strips[1] == cells[1]);
 }
+
+BOOST_AUTO_TEST_CASE(isoline_skips_inactive_runs_but_checks_crossings)
+{
+  struct MaskedGrid : Trax::TestGrid
+  {
+    MaskedGrid() : TestGrid(32, 5, 0, 0, 31, 4) {}
+    mutable int checks = 0;
+    bool valid(long i, long) const override
+    {
+      ++checks;
+      return i != 11;  // Mask the first crossing after a long inactive run.
+    }
+  } grid;
+  for (long j = 0; j < 5; ++j)
+    for (long i = 0; i < 32; ++i)
+      grid.set(i, j, i == 21 ? 1.0f : (i >= 12 && i < 21 ? 1.5f : 0.5f));
+
+  Trax::IsolineValues levels;
+  levels.add(0);
+  levels.add(1);
+  levels.add(2);
+  Trax::Contour contour;
+  contour.threads(1);
+  const auto lines = contour.isolines(grid, levels);
+  BOOST_REQUIRE_EQUAL(lines.size(), 3U);
+  BOOST_CHECK(lines[0].empty());
+  BOOST_CHECK(!lines[1].empty());
+  BOOST_CHECK(lines[2].empty());
+  BOOST_CHECK_LT(grid.checks, 31 * 4);
+
+  // With only one level there is no interval to skip. The exact hit must survive.
+  Trax::IsolineValues single;
+  single.add(1);
+  Trax::Contour reference;
+  reference.threads(1);
+  const auto expected = reference.isolines(grid, single);
+  BOOST_CHECK_EQUAL(lines[1].wkt(), expected[0].wkt());
+}

@@ -830,26 +830,33 @@ void Contour::Impl::contour_rows(const Grid& grid,
     auto ishift = 0;
     for (auto k = 0UL; k < loop_limits.size(); k += 2)
     {
-      for (auto i = loop_limits[k]; i < loop_limits[k + 1]; i++)
-        if (grid.valid(imin + i, j))
+      const auto end = loop_limits[k + 1];
+      for (auto i = loop_limits[k]; i < end; ++i)
+      {
+        // A cell strictly between two levels cannot contribute, even if masked.
+        // Reuse the shared edge and stop at exact hits, NaNs or the end of this span.
+        if (!isobands && !m_contour_missing && m_min_index > 0)
         {
-          // Nearby cells often stay between the same two sorted levels.
-          // Strict comparisons leave exact hits and NaNs to the normal path.
-          if (!isobands && !m_contour_missing && m_min_index > 0)
+          const float lo = m_isoline_values[m_min_index - 1];
+          const float hi = m_isoline_values[m_min_index];
+          auto inside = [lo, hi](float z) { return z > lo && z < hi; };
+          auto edge_inside = [&](long x) { return inside(row1[x].z) && inside(row2[x].z); };
+          if (edge_inside(i))
           {
-            const float lo = m_isoline_values[m_min_index - 1];
-            const float hi = m_isoline_values[m_min_index];
-            auto inside = [lo, hi](float z) { return z > lo && z < hi; };
-            if (inside(row1[i].z) && inside(row2[i].z) && inside(row1[i + 1].z) &&
-                inside(row2[i + 1].z))
-              continue;
+            while (i < end && edge_inside(i + 1))
+              ++i;
+            if (i == end)
+              break;
           }
-          Cell cell(row1[i], row2[i], row2[i + 1], row1[i + 1], imin + i + ishift, j);
-          if (isobands)
-            isoband(cell);
-          else
-            isoline(cell);
         }
+        if (!grid.valid(imin + i, j))
+          continue;
+        Cell cell(row1[i], row2[i], row2[i + 1], row1[i + 1], imin + i + ishift, j);
+        if (isobands)
+          isoband(cell);
+        else
+          isoline(cell);
+      }
       ishift = loop_limits[k + 1];
     }
 
