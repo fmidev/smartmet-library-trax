@@ -1316,3 +1316,95 @@ BOOST_AUTO_TEST_CASE(bulk_rows_match_scalar_grid)
       BOOST_CHECK_GT(bulk.declines.load(), 0);
     }
 }
+
+BOOST_AUTO_TEST_CASE(shifted_isoband_strips)
+{
+  // Cropped physical columns 2..13 include a duplicate wrap point. Start at
+  // column 7 and skip cell 6, so the two passes form one continuous grid.
+  struct Shifted : Trax::TestGrid
+  {
+    Shifted() : TestGrid(16, 9, 0, 0, 15, 8) {}
+    std::size_t shift() const override { return 7; }
+    std::array<long, 4> bbox() const override { return {2, 0, 12, 7}; }
+    bool valid(long i, long j) const override
+    {
+      if (i == 6)
+        throw std::logic_error("Accessed the discontinuity between shifted columns");
+      return TestGrid::valid(i, j);
+    }
+  } shifted;
+  Trax::TestGrid flat(11, 9, 0, 0, 10, 8);
+  Trax::IsobandLimits levels;
+  levels.add(0, 1);
+  levels.add(1, 2);
+  for (int pattern = 0; pattern < 2; ++pattern)
+  {
+    for (long j = 0; j < 9; ++j)
+      for (long i = 2; i <= 13; ++i)
+      {
+        const long x = (i - 7 + 11) % 11;
+        float z = 0.5f;
+        if (pattern && j >= 2 && j <= 6 && x >= 3 && x <= 8)
+          z = 1.5f;
+        if (pattern && x == 6 && j == 4)
+          z = std::numeric_limits<float>::quiet_NaN();
+        shifted.set(i, j, double(x), double(j));
+        shifted.set(i, j, z);
+        flat.set(x, j, z);
+      }
+    auto encode = [&](const Trax::Grid& grid)
+    {
+      Trax::Contour contour;
+      std::vector<std::string> bytes;
+      for (const auto& geometry : contour.isobands(grid, levels))
+      {
+        std::ostringstream stream;
+        geometry.wkb(stream);
+        bytes.push_back(stream.str());
+      }
+      return bytes;
+    };
+    const auto expected = encode(flat);
+    BOOST_REQUIRE(!expected.front().empty());
+    BOOST_CHECK(encode(shifted) == expected);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(full_isoband_strips_match_individual_cells)
+{
+  struct MaskedGrid : Trax::TestGrid
+  {
+    MaskedGrid() : TestGrid(15, 8, 0, 0, 14, 7) {}
+    bool valid(long i, long j) const override { return !(i == 5 && j >= 2 && j <= 4); }
+  } grid;
+
+  // Include exact lower limits, mixed cells, and a strip restarting after a mask.
+  for (long j = 0; j < 8; ++j)
+    for (long i = 0; i < 15; ++i)
+      grid.set(i, j, (i < 9 ? 0.0f : 1.0f) + ((i + j) % 3 == 0 ? 0.5f : 0.0f));
+  grid.set(12, 3, std::numeric_limits<float>::quiet_NaN());
+
+  Trax::IsobandLimits levels;
+  levels.add(0, 1);
+  levels.add(1, 2);
+  auto encode = [&](const Trax::IsobandLimits& limits)
+  {
+    Trax::Contour contour;
+    std::vector<std::string> bytes;
+    for (const auto& geometry : contour.isobands(grid, limits))
+    {
+      std::ostringstream stream;
+      geometry.wkb(stream);
+      bytes.push_back(stream.str());
+    }
+    return bytes;
+  };
+  const auto strips = encode(levels);
+  // Overlapping ranges force ordinary per-cell construction for the same two bands.
+  levels.add(1, 2);
+  const auto cells = encode(levels);
+  BOOST_REQUIRE_EQUAL(strips.size(), 2U);
+  BOOST_REQUIRE_EQUAL(cells.size(), 3U);
+  BOOST_CHECK(strips[0] == cells[0]);
+  BOOST_CHECK(strips[1] == cells[1]);
+}

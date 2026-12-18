@@ -438,15 +438,16 @@ bool Contour::Impl::update_isobands_to_check(const MinMax& minmax)
 
 namespace
 {
-// A flat cell exactly on a linear isoline produces four non-ghost corners.
+// Full isoband cells and flat isoline cells share the same four corners.
+// Only corners on the lower limit are non-ghosts.
 // Preserve the builder's insertion order and all shared-edge cancellations.
-void merge_plateau(JointMerger& merger, const Cell& c, Vertices& corners)
+void merge_full_cell(JointMerger& merger, const Cell& c, float lo, Vertices& corners)
 {
   corners.clear();
-  corners.push_back(Vertex(c.i, c.j, VertexType::Corner, c.p1.x, c.p1.y, false));
-  corners.push_back(Vertex(c.i, c.j + 1, VertexType::Corner, c.p2.x, c.p2.y, false));
-  corners.push_back(Vertex(c.i + 1, c.j + 1, VertexType::Corner, c.p3.x, c.p3.y, false));
-  corners.push_back(Vertex(c.i + 1, c.j, VertexType::Corner, c.p4.x, c.p4.y, false));
+  corners.push_back(Vertex(c.i, c.j, VertexType::Corner, c.p1.x, c.p1.y, c.p1.z != lo));
+  corners.push_back(Vertex(c.i, c.j + 1, VertexType::Corner, c.p2.x, c.p2.y, c.p2.z != lo));
+  corners.push_back(Vertex(c.i + 1, c.j + 1, VertexType::Corner, c.p3.x, c.p3.y, c.p3.z != lo));
+  corners.push_back(Vertex(c.i + 1, c.j, VertexType::Corner, c.p4.x, c.p4.y, c.p4.z != lo));
   merger.merge_cell(corners);
   merger.finish_cell();
 }
@@ -466,7 +467,7 @@ void Contour::Impl::isoline(const Cell& c)
         m_segments[index].add(c, m_isoline_values[index]);
       else if (!missing && range.first == range.second && range.first == m_isoline_values[index] &&
                m_itype == InterpolationType::Linear)
-        merge_plateau(m_builders[index].merger(), c, m_scratch);
+        merge_full_cell(m_builders[index].merger(), c, c.p1.z, m_scratch);
       else
         isoline(index, c);
     }
@@ -642,7 +643,7 @@ void Contour::Impl::contour_rows(const Grid& grid,
   fill_buffers(grid, rows, bbox, jmin, logarithmic, row1);
 
   // Only a single, unambiguous owner may replace a run of ordinary cells.
-  bool strips = isobands && !needs_two_passes && !m_contour_missing &&
+  bool strips = isobands && !m_contour_missing &&
                 m_itype == InterpolationType::Linear && nx >= 5;
   for (std::size_t k = 1; strips && k < m_isoband_limits.size(); ++k)
     strips = m_isoband_limits[k - 1].hi() <= m_isoband_limits[k].lo();
@@ -656,24 +657,57 @@ void Contour::Impl::contour_rows(const Grid& grid,
     const int count = static_cast<int>(m_isoband_limits.size());
     auto classify = [&](long j, const auto& bottom, const auto& top, auto& tags)
     {
-      for (long i = 0; i < nx - 1; ++i)
+      auto classify_span = [&](long begin, long end)
       {
-        if (!grid.valid(imin + i, j))
+        for (long i = begin; i < end; ++i)
         {
-          tags[i] = -2;
-          continue;
+          if (!grid.valid(imin + i, j))
+          {
+            tags[i] = -2;
+            continue;
+          }
+          const float z = bottom[i].z;
+          while (hint && z < m_isoband_limits[hint].lo())
+            --hint;
+          while (hint + 1 < count && z >= m_isoband_limits[hint].hi())
+            ++hint;
+          const auto range = m_isoband_limits[hint];
+          auto inside = [&](float v) { return v >= range.lo() && v < range.hi(); };
+          if (!inside(z) || !inside(top[i].z))
+          {
+            tags[i] = -1;
+            continue;
+          }
+
+          // Within a full strip the shared edge is already inside this band.
+          // Only the two new corners need testing until the strip ends.
+          for (;;)
+          {
+            if (!inside(top[i + 1].z) || !inside(bottom[i + 1].z))
+            {
+              tags[i] = -1;
+              break;
+            }
+            tags[i] = hint;
+            if (++i == end)
+              return;
+            if (!grid.valid(imin + i, j))
+            {
+              tags[i] = -2;
+              break;
+            }
+          }
         }
-        const float z = bottom[i].z;
-        while (hint && z < m_isoband_limits[hint].lo())
-          --hint;
-        while (hint + 1 < count && z >= m_isoband_limits[hint].hi())
-          ++hint;
-        const auto& range = m_isoband_limits[hint];
-        auto inside = [&](float v) { return v >= range.lo() && v < range.hi(); };
-        tags[i] = inside(z) && inside(top[i].z) && inside(top[i + 1].z) && inside(bottom[i + 1].z)
-                      ? hint
-                      : -1;
+      };
+      // Keep the seam check out of the per-cell loop, including on unshifted grids.
+      if (needs_two_passes)
+      {
+        classify_span(0, imid - 1);
+        tags[imid - 1] = -2;
+        classify_span(imid, nx - 1);
       }
+      else
+        classify_span(0, nx - 1);
     };
     fill_buffers(grid, rows, bbox, jmin + 1, logarithmic, row2);
     classify(jmin, row1, row2, current);
@@ -688,61 +722,73 @@ void Contour::Impl::contour_rows(const Grid& grid,
       else
         std::fill(above.begin(), above.end(), -1);
 
-      for (long i = 0; i < nx - 1; ++i)
+      // Keep the scalar traversal order and continuous logical columns across the wrap.
+      // The skipped seam cell and the row sentinel terminate strips on each side.
+      auto emit = [&](long begin, long end, long column)
       {
-        const int level = current[i];
-        if (level == -2)
-          continue;
-        const Cell cell(row1[i], row2[i], row2[i + 1], row1[i + 1], imin + i, j);
-        if (level < 0)
+        for (long i = begin; i < end; ++i)
         {
-          isoband(cell);
-          continue;
+          const int level = current[i];
+          if (level == -2)
+            continue;
+          const Cell cell(row1[i], row2[i], row2[i + 1], row1[i + 1], column + i, j);
+          if (level < 0)
+          {
+            isoband(cell);
+            continue;
+          }
+
+          // Seed the strip using normal left-edge cancellation. A full cell always
+          // ends with its upper-right and lower-right corners, in that order.
+          auto& merger = m_builders[level].merger();
+          const float lo = m_isoband_limits[level].lo();
+          merge_full_cell(merger, cell, lo, m_scratch);
+          if (current[i + 1] != level)
+            continue;
+
+          auto it = merger.pool().end();
+          Joint* bottom = *--it;
+          Joint* top = *--it;
+          do
+          {
+            ++i;
+            const bool last = current[i + 1] != level;
+            // Both rows must agree on every suppressed point. Keep the first
+            // cell's right edge in BOTH rows, plus every exposed boundary point.
+            auto keep = [&](const auto& other)
+            { return last || other[i - 1] != level || other[i] != level || other[i + 1] != level; };
+            const long x = i + 1;
+            if (keep(above))
+            {
+              const auto& p = row2[x];
+              auto* next =
+                  merger.create(Vertex(column + x, j + 1, VertexType::Corner, p.x, p.y, p.z != lo));
+              top->next = next;
+              next->prev = top;
+              top = next;
+            }
+            if (keep(below))
+            {
+              const auto& p = row1[x];
+              auto* next =
+                  merger.create(Vertex(column + x, j, VertexType::Corner, p.x, p.y, p.z != lo));
+              bottom->prev = next;
+              next->next = bottom;
+              bottom = next;
+            }
+          } while (current[i + 1] == level);
+          top->next = bottom;
+          bottom->prev = top;
+          merger.finish_strip();
         }
-
-        // Seed the strip using normal left-edge cancellation. A full cell always
-        // ends with its upper-right and lower-right corners, in that order.
-        isoband(level, cell);
-        if (current[i + 1] != level)
-          continue;
-
-        auto& merger = m_builders[level].merger();
-        auto it = merger.pool().end();
-        Joint* bottom = *--it;
-        Joint* top = *--it;
-        const float lo = m_isoband_limits[level].lo();
-        do
-        {
-          ++i;
-          const bool last = current[i + 1] != level;
-          // Both rows must agree on every suppressed point. Keep the first
-          // cell's right edge in BOTH rows, plus every exposed boundary point.
-          auto keep = [&](const auto& other)
-          { return last || other[i - 1] != level || other[i] != level || other[i + 1] != level; };
-          const long x = i + 1;
-          if (keep(above))
-          {
-            const auto& p = row2[x];
-            auto* next =
-                merger.create(Vertex(imin + x, j + 1, VertexType::Corner, p.x, p.y, p.z != lo));
-            top->next = next;
-            next->prev = top;
-            top = next;
-          }
-          if (keep(below))
-          {
-            const auto& p = row1[x];
-            auto* next =
-                merger.create(Vertex(imin + x, j, VertexType::Corner, p.x, p.y, p.z != lo));
-            bottom->prev = next;
-            next->next = bottom;
-            bottom = next;
-          }
-        } while (current[i + 1] == level);
-        top->next = bottom;
-        bottom->prev = top;
-        merger.finish_strip();
+      };
+      if (needs_two_passes)
+      {
+        emit(imid, nx - 1, imin);
+        emit(0, imid - 1, imin + nx - 1);
       }
+      else
+        emit(0, nx - 1, imin);
       finish_row();
       below.swap(current);
       current.swap(above);
