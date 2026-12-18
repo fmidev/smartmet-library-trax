@@ -203,6 +203,7 @@ void merge_joint(Joint* joint, Joint* match)
 JointMerger::JointMerger(JointMerger&& other) noexcept
     : m_cache(std::move(other.m_cache)),
       m_side(other.m_side),
+      m_previous_right(other.m_previous_right),
       m_pool(std::move(other.m_pool)),
       m_row_start(other.m_row_start),
       m_row_end(other.m_row_end),

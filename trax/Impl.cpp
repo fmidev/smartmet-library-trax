@@ -448,6 +448,7 @@ void merge_full_cell(JointMerger& merger, const Cell& c, float lo, Vertices& cor
   corners.push_back(Vertex(c.i, c.j + 1, VertexType::Corner, c.p2.x, c.p2.y, c.p2.z != lo));
   corners.push_back(Vertex(c.i + 1, c.j + 1, VertexType::Corner, c.p3.x, c.p3.y, c.p3.z != lo));
   corners.push_back(Vertex(c.i + 1, c.j, VertexType::Corner, c.p4.x, c.p4.y, c.p4.z != lo));
+  merger.begin_cell(c.i);
   merger.merge_cell(corners);
   merger.finish_cell();
 }
@@ -796,7 +797,7 @@ void Contour::Impl::contour_rows(const Grid& grid,
           } while (current[i + 1] == level);
           top->next = bottom;
           bottom->prev = top;
-          merger.finish_strip();
+          merger.finish_strip(bottom->vertex.column);
         }
       };
       if (needs_two_passes)

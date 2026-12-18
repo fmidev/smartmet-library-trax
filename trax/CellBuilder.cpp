@@ -2792,6 +2792,7 @@ void isoband_linear(
 {
   JointBuilder<false> b(joints, range, scratch);
   b.set_subdivide(subdivide);
+  joints.begin_cell(c.i);
   b.build_linear(c);
 }
 
@@ -2808,6 +2809,7 @@ void isoline_linear(JointMerger& joints, const Cell& c, float limit, int subdivi
   JointBuilder<false> b(joints, range, scratch);
   b.set_isoline_mode();
   b.set_subdivide(subdivide);
+  joints.begin_cell(c.i);
   b.build_linear(c);
 }
 
@@ -2816,6 +2818,7 @@ void isoband_logarithmic(JointMerger& joints, const Cell& c, const Range& range,
   Vertices scratch;
   JointBuilder<true> b(joints, range, scratch);
   b.set_subdivide(subdivide);
+  joints.begin_cell(c.i);
   b.build_linear(c);
 }
 
@@ -2827,6 +2830,7 @@ void isoline_logarithmic(JointMerger& joints, const Cell& c, float limit, int su
   JointBuilder<true> b(joints, range, scratch);
   b.set_isoline_mode();
   b.set_subdivide(subdivide);
+  joints.begin_cell(c.i);
   b.build_linear(c);
 }
 
@@ -2834,6 +2838,7 @@ void isoband_midpoint(JointMerger& joints, const Cell& c, const Range& range, do
 {
   Vertices scratch;
   JointBuilder<false> b(joints, range, scratch);
+  joints.begin_cell(c.i);
   b.build_midpoint(c, shell);
 }
 
