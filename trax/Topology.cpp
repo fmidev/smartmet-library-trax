@@ -513,10 +513,19 @@ bg_rtree build_rtree(Polygons& polygons)
 
 // Use the stable polygon iterators directly instead of staging a second copy
 // of every box. Boost keeps its own array of centers and input iterators.
+// A named function object instead of a lambda: the packing algorithm assigns the transform
+// iterators, and a lambda is not copy-assignable before C++20 (GCC 8 on RHEL 8 rejects it)
+struct MakeRtreeValue
+{
+  bg_value operator()(Polygons::iterator it) const
+  {
+    return bg_value{make_bg_box(it->exterior().bbox()), it};
+  }
+};
+
 bg_rtree packed_rtree(Polygons& polygons)
 {
-  const auto value = [](Polygons::iterator it)
-  { return bg_value{make_bg_box(it->exterior().bbox()), it}; };
+  const MakeRtreeValue value;
   const auto begin = boost::make_counting_iterator(polygons.begin());
   const auto end = boost::make_counting_iterator(polygons.end());
   return bg_rtree(boost::make_transform_iterator(begin, value),

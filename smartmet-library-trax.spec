@@ -18,8 +18,8 @@
 
 Summary: Trax library
 Name: %{SPECNAME}
-Version: 26.12.18
-Release: 2%{?dist}.fmi
+Version: 26.12.21
+Release: 1%{?dist}.fmi
 License: MIT
 Group: Development/Libraries
 URL: https://github.com/fmidev/smartmet-library-trax
@@ -92,6 +92,9 @@ Trax isoline/isoband calculation library development files
 %{_includedir}/smartmet/%{DIRNAME}
 
 %changelog
+* Mon Dec 21 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.21-1.fmi
+- Fixed the RHEL 8 build: the packed isoband shell R-tree used a lambda, which GCC 8 cannot copy-assign
+
 * Fri Dec 18 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.18-2.fmi
 - Accelerate isolines and isobands, reduce joint storage and support bulk grid rows
 - Fix subdivision, row matching and strict ring traversal at shared vertices
