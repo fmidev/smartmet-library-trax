@@ -18,7 +18,7 @@
 
 Summary: Trax library
 Name: %{SPECNAME}
-Version: 26.12.21
+Version: 26.12.23
 Release: 1%{?dist}.fmi
 License: MIT
 Group: Development/Libraries
@@ -92,6 +92,9 @@ Trax isoline/isoband calculation library development files
 %{_includedir}/smartmet/%{DIRNAME}
 
 %changelog
+* Wed Dec 23 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.23-1.fmi
+- Faster contouring when much of the data is outside the contour levels, such as dry areas of precipitation: runs of cells below, between or above the isolines and isobands are skipped
+
 * Mon Dec 21 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.21-1.fmi
 - Fixed the RHEL 8 build: the packed isoband shell R-tree used a lambda, which GCC 8 cannot copy-assign
 
