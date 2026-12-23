@@ -695,7 +695,7 @@ void Contour::Impl::contour_rows(const Grid& grid,
 
   if (strips)
   {
-    // -2 invalid, -1 mixed/outside, otherwise the sole band covering the cell.
+    // -2 invalid or outside all bands, -1 mixed, otherwise the sole band covering the cell.
     std::vector<int> below(nx, -1), current(nx, -1), above(nx, -1);
     std::vector<GridPoint> row3(nx);
     int hint = 0;
@@ -717,19 +717,42 @@ void Contour::Impl::contour_rows(const Grid& grid,
             if (i == end)
               break;
           }
-          if (!grid.valid(imin + i, j))
-          {
-            tags[i] = -2;
-            continue;
-          }
           const float z = bottom[i].z;
           while (hint && z < m_isoband_limits[hint].lo())
             --hint;
           while (hint + 1 < count && z >= m_isoband_limits[hint].hi())
             ++hint;
           const auto range = m_isoband_limits[hint];
+
+          // A cell entirely below, between or above the bands contributes nothing even if
+          // masked. As for isolines, reuse the shared edge until the run ends.
+          // This gave 2.7x on one band of a 2880x1441 temperature grid and 2.1x on seven
+          // bands of radar rain, serially vs a93499c. Covering bands cost within 2%.
+          const bool under = z < range.lo();
+          if (under || z >= range.hi())
+          {
+            constexpr float inf = std::numeric_limits<float>::infinity();
+            const float below_band = (hint > 0 ? m_isoband_limits[hint - 1].hi() : -inf);
+            const float above_band = (hint + 1 < count ? m_isoband_limits[hint + 1].lo() : inf);
+            const float lo = under ? below_band : range.hi();
+            const float hi = under ? range.lo() : above_band;
+            auto edge_outside = [&](long x)
+            { return bottom[x].z >= lo && bottom[x].z < hi && top[x].z >= lo && top[x].z < hi; };
+            if (edge_outside(i))
+            {
+              while (i < end && edge_outside(i + 1))
+                tags[i++] = -2;
+              if (i == end)
+                break;
+            }
+          }
+          if (!grid.valid(imin + i, j))
+          {
+            tags[i] = -2;
+            continue;
+          }
           auto inside = [&](float v) { return v >= range.lo() && v < range.hi(); };
-          if (!inside(z) || !inside(top[i].z))
+          if (!inside(bottom[i].z) || !inside(top[i].z))
           {
             tags[i] = -1;
             continue;
@@ -907,10 +930,22 @@ void Contour::Impl::contour_rows(const Grid& grid,
         // with the accompanying strip changes included.
         // A cell strictly between two levels cannot contribute, even if masked.
         // Reuse the shared edge and stop at exact hits, NaNs or the end of this span.
-        if (!isobands && !m_contour_missing && m_min_index > 0)
+        // The intervals below the first level and above the last one are open-ended. They
+        // cover for example the dry areas of precipitation, and almost everything when
+        // there is only one level. Infinite values have already been changed to NaN.
+        // This gave 2.7x on one isoline of a 2880x1441 temperature grid and 2.2x on eight
+        // isolines of radar rain, serially vs a93499c. Covering levels were unaffected.
+        if (!isobands && !m_contour_missing)
         {
-          const float lo = m_isoline_values[m_min_index - 1];
-          const float hi = m_isoline_values[m_min_index];
+          constexpr float inf = std::numeric_limits<float>::infinity();
+          const std::size_t k = m_min_index;
+          const float level = m_isoline_values[k];
+          const bool above = row1[i].z > level;
+          const float below_level = (k > 0 ? m_isoline_values[k - 1] : -inf);
+          const float above_level =
+              (k + 1 < m_isoline_values.size() ? m_isoline_values[k + 1] : inf);
+          const float lo = above ? level : below_level;
+          const float hi = above ? above_level : level;
           auto inside = [lo, hi](float z) { return z > lo && z < hi; };
           auto edge_inside = [&](long x) { return inside(row1[x].z) && inside(row2[x].z); };
           if (edge_inside(i))

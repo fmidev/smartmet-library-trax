@@ -1498,13 +1498,99 @@ BOOST_AUTO_TEST_CASE(isoline_skips_inactive_runs_but_checks_crossings)
   BOOST_CHECK(lines[2].empty());
   BOOST_CHECK_LT(grid.checks, 31 * 4);
 
-  // With only one level there is no interval to skip. The exact hit must survive.
+  // The intervals outside a single level are open-ended. The exact hit must survive.
   Trax::IsolineValues single;
   single.add(1);
   Trax::Contour reference;
   reference.threads(1);
   const auto expected = reference.isolines(grid, single);
   BOOST_CHECK_EQUAL(lines[1].wkt(), expected[0].wkt());
+}
+
+BOOST_AUTO_TEST_CASE(isoline_skips_runs_outside_all_levels)
+{
+  struct CountingGrid : Trax::TestGrid
+  {
+    CountingGrid() : TestGrid(32, 5, 0, 0, 31, 4) {}
+    mutable int checks = 0;
+    bool valid(long, long) const override
+    {
+      ++checks;
+      return true;
+    }
+  } grid;
+  // Below the level on the left, above it on the right, with an exact hit and a missing value.
+  for (long j = 0; j < 5; ++j)
+    for (long i = 0; i < 32; ++i)
+      grid.set(i, j, i == 24 ? 1.0f : (i < 16 ? 0.5f : 1.5f));
+  grid.set(5, 2, std::numeric_limits<float>::quiet_NaN());
+
+  Trax::IsolineValues single;
+  single.add(1);
+  Trax::Contour contour;
+  contour.threads(1);
+  const auto line = contour.isolines(grid, single);
+  BOOST_REQUIRE_EQUAL(line.size(), 1U);
+  BOOST_CHECK(!line[0].empty());
+  BOOST_CHECK_LT(grid.checks, 31 * 4 / 2);
+
+  // Finite neighbouring levels which are never reached must not change the result
+  Trax::IsolineValues levels;
+  levels.add(0);
+  levels.add(1);
+  levels.add(2);
+  Trax::Contour reference;
+  reference.threads(1);
+  BOOST_CHECK_EQUAL(line[0].wkt(), reference.isolines(grid, levels)[1].wkt());
+}
+
+BOOST_AUTO_TEST_CASE(isoband_skips_runs_outside_all_bands)
+{
+  struct CountingGrid : Trax::TestGrid
+  {
+    CountingGrid() : TestGrid(40, 5, 0, 0, 39, 4) {}
+    mutable int checks = 0;
+    bool valid(long, long) const override
+    {
+      ++checks;
+      return true;
+    }
+  } grid;
+  // Below, inside, between and above the bands, with exact lower and upper limits.
+  for (long j = 0; j < 5; ++j)
+    for (long i = 0; i < 40; ++i)
+    {
+      float z = 6.0f;
+      if (i < 10)
+        z = 0.5f;
+      else if (i < 14)
+        z = (i == 10 ? 1.0f : 1.5f);
+      else if (i < 24)
+        z = (i == 14 ? 2.0f : 3.0f);
+      else if (i < 27)
+        z = 4.5f;
+      else if (i == 27)
+        z = 5.0f;
+      grid.set(i, j, z);
+    }
+  grid.set(5, 2, std::numeric_limits<float>::quiet_NaN());
+
+  Trax::IsobandLimits limits;
+  limits.add(1, 2);
+  limits.add(4, 5);
+  Trax::Contour contour;
+  contour.threads(1);
+  const auto bands = contour.isobands(grid, limits);
+  BOOST_REQUIRE_EQUAL(bands.size(), 2U);
+  BOOST_CHECK(!bands[0].empty());
+  BOOST_CHECK(!bands[1].empty());
+  BOOST_CHECK_LT(grid.checks, 39 * 4 / 2);
+
+  // Overlapping ranges force ordinary per-cell construction for the same two bands
+  limits.add(4, 5);
+  const auto cells = contour.isobands(grid, limits);
+  BOOST_CHECK_EQUAL(bands[0].wkt(), cells[0].wkt());
+  BOOST_CHECK_EQUAL(bands[1].wkt(), cells[1].wkt());
 }
 
 BOOST_AUTO_TEST_CASE(logarithmic_subdivision_at_shared_upper_corner)
